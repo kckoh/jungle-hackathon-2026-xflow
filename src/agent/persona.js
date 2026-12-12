@@ -4,12 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { aliasesFor } from './aliases.js';
-import { STAFF } from './brands.js';
+import { getStaff } from './brands.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // 브랜드별 직원 이름·매장·소개·인스타 링크는 brands.js 에 있어요. PERSONA 는 기본(아더에러) 직원
-export const PERSONA = STAFF.ader;
+export const PERSONA = getStaff('ader');
 
 const KIND = { top: '상의', pants: '하의', shoes: '신발', cap: '모자', bag: '가방' };
 const won = (n) => (typeof n === 'number' ? '₩' + n.toLocaleString('ko-KR') : '가격 정보 없음');

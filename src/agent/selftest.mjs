@@ -3,10 +3,10 @@
 import assert from 'assert/strict';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { makeTools, loadCatalog, cartSummary, readableMaterial } from './tools.js';
+import { makeTools, loadCatalog, cartSummary, readableMaterial, matchSize } from './tools.js';
 import { createStaffAgent } from './agent.js';
 import { findAmounts, readBudget, overBudgetMentions, maskAmounts } from './prices.js';
-import { STAFF, getStaff, linksFor } from './brands.js';
+import { STAFF, getStaff, linksFor, asksUnknown, DM_LINE } from './brands.js';
 import { loadDotEnv } from '../server/config.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -64,11 +64,11 @@ assert.equal(await pa.say('티셔츠 얼마예요? 예산은 5만원'), '티셔�
 assert.equal(pc.seen[1].role, 'developer', '보정 요청 전달');
 const pc2 = priceClient(['니트는 ₩61,000이에요.']);
 const masked = await createStaffAgent({ client: pc2, catalog: sample }).say('니트 얼마?');
-assert.ok(!masked.includes('61,000') && masked.includes('상품 페이지'), '두 번 틀리면 치환');
+assert.ok(!masked.includes('61,000') && masked.includes('판매 페이지'), '두 번 틀리면 치환');
 const mtxt = '좋은 선택이에요. 니트는 ₩61,000이에요. 입어보실래요?';
-assert.equal(maskAmounts(mtxt, findAmounts(mtxt)).replace(/\s+/g, ' '), '좋은 선택이에요. 그 가격은 상품 페이지(B 키)에서 확인 부탁드려요~ 입어보실래요?', '틀린 가격 문장만 바꿈');
+assert.equal(maskAmounts(mtxt, findAmounts(mtxt)).replace(/\s+/g, ' '), '좋은 선택이에요. 그 가격은 상품 눌러서 판매 페이지에서 확인 부탁드려요~ 입어보실래요?', '틀린 가격 문장만 바꿈');
 const pc3 = priceClient(['예산 5만원이면 ₩39,000 티셔츠가 맞고 1만 1천 원 남아요.']);
-assert.equal((await createStaffAgent({ client: pc3, catalog: sample }).say('5만원 예산')).includes('상품 페이지'), false, '예산·남은 금액 허용');
+assert.equal((await createStaffAgent({ client: pc3, catalog: sample }).say('5만원 예산')).includes('판매 페이지'), false, '예산·남은 금액 허용');
 console.log('가격 검사 테스트 통과');
 
 // 예산: 읽기·해제·검색 자동 적용·예산 초과 언급 보정
@@ -130,8 +130,59 @@ assert.equal(hr.persona.name, '윤도하');
 assert.ok(hr.catalog.products.every((p) => p.sizes.length === 0 && p.displaySizes), '확인 안 된 사이즈는 직원에게 숨김');
 assert.deepEqual(linksFor('그건 인스타 DM으로 문의 부탁드립니다~', getStaff('ader')), [{ label: '공식 인스타그램', url: 'https://www.instagram.com/ader_error/' }]);
 assert.deepEqual(linksFor('핑크 반팔티는 ₩129,000이에요.', getStaff('ader')), [], '문의 멘트 없으면 링크 없음');
+assert.equal(getStaff('ader').name, '한서윤', '아더에러 기본 직원');
+assert.equal(getStaff('ader', 'male').name, '정우진');
+assert.equal(getStaff('hatchingroom').name, '윤도하', '해칭룸 기본 직원');
+assert.equal(getStaff('hatchingroom', 'female').name, '김하린');
+assert.equal(getStaff('hatchingroom', 'x').gender, 'male', '이상한 성별 → 기본');
+assert.match(getStaff('ader').greeting, /한서윤이에요\./);
+assert.match(getStaff('hatchingroom').greeting, /윤도하예요\./);
+assert.match(getStaff('ader', 'male').greeting, /정우진이에요\./);
+assert.match(getStaff('hatchingroom', 'female').greeting, /김하린이에요\./);
 assert.ok(Object.values(STAFF).every((st) => !st.instagram || /^https:\/\/www\.instagram\.com\/[A-Za-z0-9_.]+\/$/.test(st.instagram)), '인스타 링크 형식');
 console.log('브랜드·수량·링크 테스트 통과');
+
+// 장바구니 담기 도구
+{
+  const added = []; let box = [];
+  const t = makeTools(sample, () => box, () => null, () => ({ ids: [], viewing: null }), (it) => { added.push(it); box = [...box, it]; return {}; });
+  assert.equal(t.add_to_cart({ product_id: 'nope', size: null, qty: null }).ok, false, '없는 상품 거절');
+  const ns = t.add_to_cart({ product_id: 'nv-tee-wht', size: null, qty: null });
+  assert.equal(ns.needs_size, true, '사이즈 여럿이면 needs_size'); assert.deepEqual(ns.size_options, ['S', 'M', 'L', 'XL']);
+  assert.equal(t.add_to_cart({ product_id: 'nv-tee-wht', size: 'XXL', qty: 1 }).ok, false, '없는 사이즈 거절');
+  const ok = t.add_to_cart({ product_id: 'nv-tee-wht', size: 'm사이즈', qty: 2 });
+  assert.equal(ok.ok, true); assert.deepEqual(added[0], { id: 'nv-tee-wht', size: 'M', qty: 2 }); assert.equal(ok.cart.total_krw, 78000);
+  assert.equal(t.add_to_cart({ product_id: 'nv-cap-blk', size: null, qty: null }).added.size, 'FREE', '사이즈 하나면 그걸로');
+  assert.equal(matchSize('2사이즈', ['1', '2', '3']), '2');
+  assert.equal(makeTools(sample).add_to_cart({ product_id: 'nv-cap-blk', size: null, qty: 1 }).ok, false, '담기 연결 없으면 실패');
+  // 에이전트: 도구로 담으면 서버 장바구니가 바뀌고 actions 로 돌려줌. 같은 답변 안에서 두 번 담아도 한 번만
+  let n = 0;
+  const cc = { responses: { create: async () => {
+    n++;
+    if (n <= 2) return { output: [{ type: 'function_call', call_id: 'k' + n, name: 'add_to_cart', arguments: JSON.stringify({ product_id: 'nv-hood-gry', size: 'L', qty: null }) }], output_text: '' };
+    return { output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '회색 후디 L 하나 담아드렸어요.' }] }], output_text: '' };
+  } } };
+  const ca = createStaffAgent({ client: cc, catalog: sample });
+  await ca.say('회색 후디 L로 담아줘', { cart: [{ id: 'nv-cap-blk', size: 'FREE', qty: 1 }] });
+  assert.deepEqual(ca.takeActions(), [{ type: 'add_to_cart', id: 'nv-hood-gry', size: 'L', qty: 1 }]);
+  assert.deepEqual(ca.takeActions(), [], '한 번 가져가면 비움');
+  assert.equal(ca.getCart().length, 2, '서버 장바구니에 반영');
+}
+console.log('장바구니 담기 테스트 통과');
+
+// 모르는 매장 정보 → DM 멘트
+assert.ok(asksUnknown('여기 화장실 어디예요?') && asksUnknown('주차 돼요?') && asksUnknown('몇 시까지 해요?'));
+assert.ok(!asksUnknown('핑크 반팔티 얼마예요?') && !asksUnknown('할인 상품 담아줘') && !asksUnknown('몇 시간 입어도 괜찮아요?'), '데이터로 답할 질문은 제외');
+{
+  const dc = priceClient(['화장실은 왼쪽에 있어요.', '화장실은 왼쪽 안쪽이에요.']);
+  const r = await createStaffAgent({ client: dc, catalog: sample }).say('여기 화장실 어디예요?');
+  assert.ok(r.endsWith(DM_LINE), '두 번 다 DM 멘트 없으면 끝에 붙임');
+  const dc2 = priceClient(['앗 그건 문의는 인스타 DM으로 부탁드려요 ~^^ 다른 거 보실래요?']);
+  assert.equal(await createStaffAgent({ client: dc2, catalog: sample }).say('주차 돼요?'), '앗 그건 문의는 인스타 DM으로 부탁드려요 ~^^ 다른 거 보실래요?', '있으면 그대로');
+  assert.match(getStaff('ader').greeting, /필요한 제품 있으시면 편하게 말씀 주세요~$/);
+  assert.ok(!/선물/.test(getStaff('hatchingroom', 'female').greeting), '첫 인사에 선물 질문 없음');
+}
+console.log('모를 때 DM 테스트 통과');
 
 if (process.env.LIVE) {
   loadDotEnv();

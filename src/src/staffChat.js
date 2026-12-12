@@ -1,4 +1,5 @@
 // 매장 직원과 대화하는 패널. 상단 바의 "직원에게 물어보기" 버튼이나 T 키로 열고 Esc 로 닫아요.
+// 매장에 서 있는 직원 아바타 앞에서 E 키(또는 클릭)로도 열려요. 직원 성별(setGender)에 맞는 이름·인사말을 서버에서 받아요.
 // 보낼 때 지금 장바구니({id,size,qty})와 보고 있는 상품 id 를 같이 보내요. 가격은 서버가 상품 목록으로 다시 계산해요.
 // 답변은 textContent 로만 넣고(HTML 해석 안 함), 링크는 공식 인스타그램 주소만 따로 버튼으로 보여줘요.
 import './staffChat.css';
@@ -25,12 +26,14 @@ function sessionId() {
  * @param {HTMLElement} o.nav       버튼을 넣을 상단 바 nav
  * @param {() => {cart: Array, viewing: string|null}} o.getContext  지금 장바구니·보고 있는 상품
  * @param {() => void} [o.onOpen]  열 때 (이동 키 상태 비우기 등)
+ * @param {(actions: Array<{type: string, id: string, size: string|null, qty: number}>) => void} [o.onActions]  직원이 장바구니에 담았을 때
  */
-export function initStaffChat({ nav, getContext, onOpen }) {
+export function initStaffChat({ nav, getContext, onOpen, onActions }) {
   const sid = sessionId();
   let info = null; // { name, greeting, enabled }
   let greeted = false;
   let sending = false;
+  let gender = null; // 매장에 보이는 직원 아바타 성별 ('female'|'male'), 없으면 브랜드 기본 직원
 
   const btn = el('button', 'staff-btn', '직원에게 물어보기'); btn.type = 'button'; btn.title = '단축키 T';
   btn.append(el('kbd', '', 'T'));
@@ -49,7 +52,8 @@ export function initStaffChat({ nav, getContext, onOpen }) {
   const send = el('button', '', '보내기'); send.type = 'submit';
   form.append(input, send);
   panel.append(head, log, form);
-  document.body.append(panel);
+  const hint = el('div', 'staff-hint'); hint.setAttribute('aria-hidden', 'true');
+  document.body.append(panel, hint);
 
   function bubble(who, text, links = []) {
     const b = el('div', `msg ${who}`);
@@ -66,7 +70,11 @@ export function initStaffChat({ nav, getContext, onOpen }) {
 
   async function loadInfo() {
     if (info) return info;
-    try { info = await (await fetch(withBrand('/api/agent'))).json(); } catch { info = { name: '매장 직원', greeting: '어서 오세요. 궁금한 걸 물어보세요.', enabled: false }; }
+    const g = gender;
+    let got;
+    try { got = await (await fetch(withBrand('/api/agent' + (g ? `?gender=${g}` : '')))).json(); } catch { got = { name: '매장 직원', greeting: '어서 오세요. 궁금한 걸 물어보세요.', enabled: false }; }
+    if (g !== gender) return loadInfo(); // 그 사이 직원이 바뀜
+    info = got;
     who.textContent = info.name ? `직원 ${info.name}` : '매장 직원';
     sub.textContent = info.store || '궁금한 걸 물어보세요';
     return info;
@@ -100,12 +108,12 @@ export function initStaffChat({ nav, getContext, onOpen }) {
       const { cart = [], viewing = null } = getContext() || {};
       const r = await fetch(withBrand('/api/agent'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, sessionId: sid, cart: cart.map((c) => ({ id: c.id, size: c.size, qty: c.qty })), viewing }),
+        body: JSON.stringify({ message: text, sessionId: sid, staffGender: gender || undefined, cart: cart.map((c) => ({ id: c.id, size: c.size, qty: c.qty })), viewing }),
       });
       const j = await r.json().catch(() => ({}));
       wait.remove();
       if (!r.ok) bubble('sys', j.error || '잠시 후 다시 물어봐 주세요');
-      else bubble('from', j.reply || '…', j.links || []);
+      else { bubble('from', j.reply || '…', j.links || []); if (Array.isArray(j.actions) && j.actions.length) onActions?.(j.actions); }
     } catch {
       wait.remove(); bubble('sys', '연결이 끊겼어요. 다시 보내 주세요');
     } finally {
@@ -122,5 +130,21 @@ export function initStaffChat({ nav, getContext, onOpen }) {
     else if (e.code === 'Escape' && isOpen()) { e.stopImmediatePropagation(); hide(); }
   }, true);
 
-  return { open, hide, isOpen };
+  // 직원 아바타가 바뀌면(손님이 성별을 바꾸면) 대화도 새 직원으로 다시 시작
+  async function setGender(g) {
+    if (g === gender && info) return info;
+    gender = g; info = null; greeted = false; log.replaceChildren();
+    const i = await loadInfo();
+    if (isOpen()) open();
+    return i;
+  }
+  // 직원 앞에서 보이는 안내 (null 이면 숨김)
+  let hinted = null;
+  function setHint(name) { // 매 프레임 불려서 바뀔 때만 DOM 을 건드림
+    const show = name && !isOpen() ? name : null; if (show === hinted) return; hinted = show;
+    hint.classList.toggle('on', !!show);
+    if (show) hint.replaceChildren(el('kbd', '', 'E'), el('span', '', `직원 ${show}에게 말 걸기`));
+  }
+
+  return { open, hide, isOpen, setGender, setHint };
 }

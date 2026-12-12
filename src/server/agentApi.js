@@ -1,7 +1,9 @@
 // 매장 직원 대화 API
-//   GET  /api/agent?brand=ader          → 직원 이름·인사말 (패널 처음 열 때)
-//   POST /api/agent?brand=ader          { message, sessionId, cart:[{id,size,qty}], viewing } → { reply, links }
-// - 손님(브라우저 세션)마다 에이전트를 하나씩 둬서 대화가 섞이지 않아요 (브랜드+세션 키, 30분 TTL, 최대 200개)
+//   GET  /api/agent?brand=ader&gender=male → 직원 이름·인사말 (패널 처음 열 때)
+//   POST /api/agent?brand=ader          { message, sessionId, staffGender, cart:[{id,size,qty}], viewing } → { reply, links, actions }
+// - actions: 직원이 도구로 한 일 [{ type:'add_to_cart', id, size, qty }]. 브라우저가 실제 장바구니에 반영해요
+// - staffGender: 매장에 보이는 직원 아바타 성별('female'|'male'). 이름·인사말이 그 성별 직원으로 바뀌어요
+// - 손님(브라우저 세션)마다 에이전트를 하나씩 둬서 대화가 섞이지 않아요 (브랜드+직원 성별+세션 키, 30분 TTL, 최대 200개)
 // - 가격·합계는 브라우저 값을 쓰지 않고 카탈로그로 다시 계산해요 (agent/tools.js 의 get_cart)
 // - 세션당 분당 20회, IP당 분당 60회 제한
 import { createStaffAgent } from '../agent/agent.js';
@@ -14,7 +16,7 @@ const CATALOG_TTL = 60 * 1000;
 const LIMITS = { session: 20, ip: 60 }; // 1분당
 const SESSION_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
-const sessions = new Map(); // `${brand}:${sessionId}` → { agent, t, busy }
+const sessions = new Map(); // `${brand}:${gender}:${sessionId}` → { agent, t, busy }
 const catalogs = new Map(); // brand → { data, t }
 const hits = new Map(); // key → [timestamps]
 
@@ -50,9 +52,9 @@ async function catalogFor(storage, brand) {
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'local';
 
 export async function handleAgent(req, res, { env, brand, storage, readJson, sendJson }) {
-  const staff = getStaff(brand.id);
   if (req.method === 'GET') {
-    return sendJson(res, 200, { brand: brand.id, name: staff.name, store: staff.store, greeting: staff.greeting, enabled: !!env.OPENAI_API_KEY });
+    const staff = getStaff(brand.id, new URL(req.url, 'http://x').searchParams.get('gender'));
+    return sendJson(res, 200, { brand: brand.id, gender: staff.gender, name: staff.name, store: staff.store, greeting: staff.greeting, enabled: !!env.OPENAI_API_KEY });
   }
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
   if (!env.OPENAI_API_KEY) return sendJson(res, 501, { error: '직원 대화를 쓰려면 서버 .env 에 OPENAI_API_KEY 가 필요해요' });
@@ -68,8 +70,9 @@ export async function handleAgent(req, res, { env, brand, storage, readJson, sen
     return sendJson(res, 429, { error: '말씀이 너무 빨라요. 잠시 후 다시 물어봐 주세요' });
   }
 
+  const staff = getStaff(brand.id, body?.staffGender);
   sweep();
-  const key = `${brand.id}:${sessionId}`;
+  const key = `${brand.id}:${staff.gender}:${sessionId}`;
   let s = sessions.get(key);
   if (!s) {
     const catalog = await catalogFor(storage, brand);
@@ -83,7 +86,7 @@ export async function handleAgent(req, res, { env, brand, storage, readJson, sen
     const cart = Array.isArray(body.cart) ? body.cart.slice(0, 50) : [];
     const viewing = typeof body.viewing === 'string' && body.viewing.length <= 64 ? body.viewing : null;
     const reply = await s.agent.say(message, { cart, viewing });
-    return sendJson(res, 200, { reply, links: linksFor(reply, staff) });
+    return sendJson(res, 200, { reply, links: linksFor(reply, staff), actions: s.agent.takeActions() });
   } catch (e) {
     console.error('[agent]', e.status || '', e.message);
     return sendJson(res, 502, { error: '직원이 잠깐 자리를 비웠어요. 다시 한 번 말씀해 주세요' });

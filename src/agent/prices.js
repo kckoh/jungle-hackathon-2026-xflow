@@ -73,7 +73,7 @@ export function badAmounts(text, allowed) {
 }
 
 // 마지막 수단: 틀린 금액이 든 문장을 통째로 안내 문구로 바꿈 (문장 중간만 바꾸면 어색해서)
-export const PRICE_FALLBACK = '그 가격은 상품 페이지(B 키)에서 확인 부탁드려요~';
+export const PRICE_FALLBACK = '그 가격은 상품 눌러서 판매 페이지에서 확인 부탁드려요~';
 export function maskAmounts(text, bad) {
   const s = String(text);
   const spans = [];

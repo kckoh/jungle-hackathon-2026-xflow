@@ -20,3 +20,9 @@
 .staff-form { display: flex; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .staff-form input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; background: #fff; } .staff-form input:focus { outline: none; border-color: var(--ink); }
 .staff-form button { background: var(--ink); color: #fff; border-radius: 6px; padding: 0 14px; font-weight: 700; font-size: 14px; } .staff-form button:disabled { opacity: .45; cursor: default; }
+
+/* 직원 아바타 앞 안내: "E 직원 OOO에게 말 걸기" */
+.staff-hint { position: fixed; z-index: 7; left: 50%; bottom: 76px; transform: translate(-50%, 6px); display: flex; align-items: center; gap: 8px; background: rgba(14,16,20,.84); color: #fff; padding: 9px 16px 9px 10px; border-radius: 999px; font-size: 14px; white-space: nowrap; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
+.staff-hint.on { opacity: 1; transform: translate(-50%, 0); }
+.staff-hint kbd { font: 700 12px/1 ui-monospace, Menlo, monospace; background: #fff; color: var(--ink); border-radius: 4px; padding: 4px 7px; }
+[data-mode=create] .staff-hint, [data-mode=fit] .staff-hint, [data-mode=inspect] .staff-hint { display: none; }

@@ -1,4 +1,4 @@
-// 직원이 쓰는 도구: 상품 검색, 상품 상세, 사이즈 추천. 외부 호출 없이 카탈로그 JSON만 읽어요.
+// 직원이 쓰는 도구: 상품 검색, 상품 상세, 사이즈 추천, 장바구니 보기·담기. 외부 호출 없이 카탈로그 JSON만 읽어요.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -36,7 +36,7 @@ export function readableMaterial(m) {
 // 상세: 공식 페이지에서 확인된 값만. 없는 값은 null/빈 배열 (지어내지 않기)
 const detail = (p) => ({
   ...summary(p),
-  sizes_note: p.sizes?.length ? null : '확인된 사이즈 옵션 없음 → 상품 페이지(B 키)에서 확인',
+  sizes_note: p.sizes?.length ? null : '확인된 사이즈 옵션 없음 → 판매 페이지(상품 눌러서 "판매 페이지 열기")에서 확인',
   sku: str(p.sku), material: readableMaterial(str(p.material)), origin: str(p.origin),
   details: p.details || [], care: p.care || [], measurements: p.measurements || null,
   soldOut: typeof p.soldOut === 'boolean' ? p.soldOut : null, sourceUrl: str(p.sourceUrl) || str(p.link),
@@ -91,7 +91,30 @@ export const TOOL_DEFS = [
     },
     strict: true,
   },
+  {
+    type: 'function', name: 'add_to_cart',
+    description: '손님이 담아 달라고 한 상품을 장바구니에 담는다. 어떤 상품인지 확실할 때만 쓴다(후보가 여럿이면 먼저 묻기). 사이즈 선택지가 여럿인데 손님이 사이즈를 안 말했으면 size 에 null 을 넣는다 → needs_size 와 선택지가 돌아오면 손님에게 사이즈를 묻는다. 담기만 하고 빼기·결제는 하지 않는다.',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        product_id: { type: 'string' },
+        size: { type: ['string', 'null'], description: '손님이 말한 사이즈(선택지 중 하나). 모르면 null' },
+        qty: { type: ['number', 'null'], description: '수량 1~20. 말 안 했으면 null(=1)' },
+      },
+      required: ['product_id', 'size', 'qty'],
+    },
+    strict: true,
+  },
 ];
+
+// 담을 때 고를 수 있는 사이즈: 확인된 sizes → 없으면 표시용 displaySizes
+export const sizeOptions = (p) => (p.sizes?.length ? p.sizes : p.displaySizes || []).map(String);
+// "2사이즈", "사이즈 2", "m" → 선택지 표기와 맞춤
+export function matchSize(raw, options) {
+  if (raw == null || raw === '') return null;
+  const t = String(raw).trim().replace(/사이즈|size|호/gi, '').trim().toLowerCase();
+  return options.find((o) => o.toLowerCase() === t) || options.find((o) => o.toLowerCase() === t.replace(/\s+/g, '')) || null;
+}
 
 // 장바구니 합계: 클라이언트가 보낸 가격은 믿지 않고 카탈로그에서 id로 다시 찾아 계산 (수량 qty 반영, 1~20)
 export function cartSummary(catalog, items = []) {
@@ -118,7 +141,7 @@ const SYN = {
 };
 const synonyms = (w) => SYN[w] || [];
 
-export function makeTools(catalog, getCart = () => [], getBudget = () => null, getRecent = () => ({ ids: [], viewing: null })) {
+export function makeTools(catalog, getCart = () => [], getBudget = () => null, getRecent = () => ({ ids: [], viewing: null }), addItem = null) {
   const list = catalog.products;
 
   // 단어별 점수: 하나라도 맞으면 후보, 많이 맞을수록 위로. 한글 색 이름은 영문 색으로도 찾음
@@ -142,7 +165,9 @@ export function makeTools(catalog, getCart = () => [], getBudget = () => null, g
       // 0건이면 같은 종류·가격 조건의 상품을 대신 보여줌 (검색어와 정확히 맞는 건 아님)
       return { count: 0, fallback: true, note: '검색어와 맞는 상품이 없어 같은 조건의 다른 상품을 보여줘요', products: pool.slice(0, 5).map(summary) };
     }
-    return { count: scored.length, products: scored.slice(0, 8).map((x) => summary(x.p)) };
+    // 1등이 2등보다 확실히 잘 맞으면(예: "핑크 반팔티" → 핑크 한 벌, 나머지는 다른 색) 그 상품을 손님이 말한 상품으로 표시
+    const best = scored.length === 1 || scored[0].score - scored[1].score >= 0.9 ? scored[0].p : null;
+    return { count: scored.length, ...(best ? { best_match_id: best.id, best_match_note: `손님이 말한 상품은 ${aliasesFor(best).ko}(${best.id}) 하나예요. 나머지는 다른 색·다른 상품이라 되묻지 않아도 돼요` } : {}), products: scored.slice(0, 8).map((x) => summary(x.p)) };
   }
 
   return {
@@ -158,6 +183,22 @@ export function makeTools(catalog, getCart = () => [], getBudget = () => null, g
     },
     get_cart() {
       return cartSummary(catalog, getCart());
+    },
+    add_to_cart({ product_id, size = null, qty = null }) {
+      const p = list.find((x) => x.id === product_id);
+      if (!p) return { ok: false, error: '매장 목록에 없는 상품이에요. search_products 로 다시 찾으세요' };
+      if (typeof p.price !== 'number') return { ok: false, error: '가격이 없는 상품이라 담을 수 없어요' };
+      const options = sizeOptions(p), n = Math.max(1, Math.min(20, Math.floor(Number(qty) || 1)));
+      let pick = matchSize(size, options);
+      if (!pick && options.length === 1) pick = options[0];
+      if (!pick && options.length > 1) {
+        return size == null || size === ''
+          ? { ok: false, needs_size: true, product: summary(p).name_ko, size_options: options, note: '손님에게 이 중 어떤 사이즈로 담을지 물어보세요' }
+          : { ok: false, error: `"${size}" 는 이 상품 사이즈가 아니에요`, size_options: options };
+      }
+      if (!addItem) return { ok: false, error: '지금은 장바구니에 담을 수 없어요' };
+      const r = addItem({ id: p.id, size: pick, qty: n });
+      return { ok: true, added: { id: p.id, name_ko: summary(p).name_ko, size: pick, qty: n }, ...(r?.duplicate ? { note: '이번 답변에서 이미 담은 상품이라 한 번만 담았어요' } : {}), cart: cartSummary(catalog, getCart()) };
     },
     search_products({ query, kind, max_price_krw }) {
       // 가격 조건이 없으면 손님이 말한 예산을 자동 적용
@@ -175,12 +216,12 @@ export function makeTools(catalog, getCart = () => [], getBudget = () => null, g
       // 특정 상품이면 카탈로그의 확인된 사이즈를 씀. 확인된 옵션이 없으면 사이즈 이름을 지어내지 않음
       if (product_id) {
         const prod = list.find((x) => x.id === product_id);
-        if (prod && !prod.sizes?.length) return { size: null, note: '이 상품은 사이즈 옵션이 확인되지 않았어요. S·M·L 같은 사이즈 이름을 말하지 말고 상품 페이지(B 키) 실측표를 안내하세요' };
+        if (prod && !prod.sizes?.length) return { size: null, note: '이 상품은 사이즈 옵션이 확인되지 않았어요. S·M·L 같은 사이즈 이름을 말하지 말고 판매 페이지(상품 눌러서 판매 페이지 열기) 실측표를 안내하세요' };
         if (prod) available_sizes = prod.sizes;
       }
       // 특정 상품이 없고, 이 종류 상품 중 사이즈가 확인된 게 하나도 없으면(아더에러처럼) 사이즈 이름을 만들지 않음
       if (!product_id && !available_sizes?.length && list.some((x) => x.type === kind) && !list.some((x) => x.type === kind && x.sizes?.length)) {
-        return { size: null, note: '이 매장 상품은 사이즈 옵션이 확인되지 않았어요. S·M·L 같은 사이즈 이름을 말하지 말고 상품 페이지(B 키) 실측표를 안내하세요' };
+        return { size: null, note: '이 매장 상품은 사이즈 옵션이 확인되지 않았어요. S·M·L 같은 사이즈 이름을 말하지 말고 판매 페이지(상품 눌러서 판매 페이지 열기) 실측표를 안내하세요' };
       }
       // 일반 기준: 키 구간 + 체형 보정 → 0(S)~3(XL) 단계
       let step = height_cm < 165 ? 0 : height_cm < 175 ? 1 : height_cm < 183 ? 2 : 3;

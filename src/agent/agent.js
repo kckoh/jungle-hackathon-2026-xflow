@@ -1,7 +1,7 @@
 // 매장 직원 에이전트: OpenAI Responses API + 함수 도구 루프. 매장 앱 연결 전 단독 테스트용.
 import OpenAI from 'openai';
 import { buildInstructions } from './persona.js';
-import { getStaff } from './brands.js';
+import { getStaff, DM_TALK, DM_LINE, asksUnknown } from './brands.js';
 import { TOOL_DEFS, makeTools, loadCatalog, cartSummary } from './tools.js';
 import { mentionedProducts, aliasesFor } from './aliases.js';
 import { findAmounts, allowedAmounts, badAmounts, maskAmounts, readBudget, overBudgetMentions, SAYS_OVER } from './prices.js';
@@ -17,7 +17,7 @@ function finalText(res) {
   return (text || res.output_text || '').trim();
 }
 
-export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = process.env.OPENAI_AGENT_MODEL || DEFAULT_AGENT_MODEL, catalog: rawCatalog = loadCatalog(), client, brand = 'ader', staff = getStaff(brand) } = {}) {
+export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = process.env.OPENAI_AGENT_MODEL || DEFAULT_AGENT_MODEL, catalog: rawCatalog = loadCatalog(), client, brand = 'ader', gender, staff = getStaff(brand, gender) } = {}) {
   if (!client && !apiKey) throw new Error('.env 에 OPENAI_API_KEY 가 없어요');
   // 사이트에서 확인하지 않은 사이즈(수집 스크립트 기본값)는 직원이 사실로 말하지 않게 숨김
   const catalog = staff.trustSizes === false
@@ -29,7 +29,17 @@ export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = 
   let recent = []; // 이번 대화에서 나온 상품 id (최근 것이 앞)
   let viewing = null; // 손님이 지금 보고 있는 상품 id (매장 연결 시 브라우저가 보냄)
   const remember = (ids) => { for (const id of [].concat(ids).filter(Boolean).reverse()) recent = [id, ...recent.filter((x) => x !== id)].slice(0, 12); };
-  const tools = makeTools(catalog, () => cart, () => budget, () => ({ ids: recent, viewing }));
+  let actions = []; // 이번 답변에서 한 일 (매장 화면이 실제 장바구니에 반영) [{ type:'add_to_cart', id, size, qty }]
+  // 담기: 서버 쪽 장바구니도 바로 갱신 (같은 답변에서 같은 상품·사이즈를 또 담으려 하면 한 번만)
+  const addItem = ({ id, size, qty }) => {
+    if (actions.some((a) => a.type === 'add_to_cart' && a.id === id && a.size === size)) return { duplicate: true };
+    const hit = cart.find((c) => c.id === id && c.size === size);
+    if (hit) hit.qty = Math.min(20, hit.qty + qty); else cart.push({ id, size, qty });
+    actions.push({ type: 'add_to_cart', id, size, qty });
+    remember(id);
+    return {};
+  };
+  const tools = makeTools(catalog, () => cart, () => budget, () => ({ ids: recent, viewing }), addItem);
   const setViewing = (id) => { viewing = id && catalog.products.some((p) => p.id === id) ? id : null; if (viewing) remember(viewing); };
   const setCart = (items) => { cart = Array.isArray(items) ? items.slice(0, 50).map((i) => ({ id: String(i?.id ?? '').slice(0, 64), size: i?.size == null ? null : String(i.size).slice(0, 10), qty: Math.max(1, Math.min(20, Math.floor(Number(i?.qty) || 1))) })) : []; };
   const instructions = buildInstructions(catalog, staff);
@@ -59,6 +69,7 @@ export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = 
   }
 
   async function say(text, { maxSteps = 5, onTool, onPriceFix, cart: cartItems, viewing: view } = {}) {
+    actions = [];
     if (cartItems) setCart(cartItems); // 매장(브라우저)이 보낸 현재 장바구니
     if (view !== undefined) setViewing(view); // 손님이 지금 보고 있는 상품
     if (viewing) {
@@ -94,9 +105,16 @@ export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = 
       const bad2 = badAmounts(answer, allowed());
       if (bad2.length) { onPriceFix?.('mask', bad2.map((x) => x.raw)); answer = maskAmounts(answer, bad2); }
     }
+    // 모르는 매장 정보(화장실·주차·배송·할인 등)를 물었는데 DM 문의 멘트가 없으면 한 번 다시 답하게 하고, 그래도 없으면 끝에 붙임
+    if (asksUnknown(msg) && !DM_TALK.test(answer)) {
+      onPriceFix?.('dm', [msg]);
+      input.push({ role: 'developer', content: `손님 질문은 매장 데이터에 없는 매장 시설·운영 정보예요. 지어내지 말고 "모를 때" 규칙대로 짧게 답하고 인스타 DM 문의 멘트를 꼭 넣으세요. 예: "그건 저도 잘 몰라서요 ㅎㅎ ${DM_LINE}"` });
+      answer = await run({ maxSteps, onTool });
+      if (!DM_TALK.test(answer)) answer = `${answer.replace(/\s+$/, '')} ${DM_LINE}`.trim();
+    }
     remember(mentionedProducts(answer, catalog).map((p) => p.id)); // 답변에서 말한 상품도 기억
     return answer;
   }
 
-  return { persona: staff, brand, model, catalog, say, setCart, getCart: () => cart.slice(), getBudget: () => budget, setViewing, getRecent: () => recent.slice(), reset: () => { input = []; budgets = []; budget = null; recent = []; viewing = null; } };
+  return { persona: staff, brand, model, catalog, say, takeActions: () => { const a = actions; actions = []; return a; }, setCart, getCart: () => cart.slice(), getBudget: () => budget, setViewing, getRecent: () => recent.slice(), reset: () => { input = []; budgets = []; budget = null; recent = []; viewing = null; } };
 }

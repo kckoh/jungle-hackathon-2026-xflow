@@ -16,8 +16,8 @@ const path = await import('path');
 
 const brand = getBrand(process.env.BRAND);
 const catalog = process.env.AGENT_CATALOG ? loadCatalog() : loadCatalog(path.join(process.cwd(), 'data', brand.catalogFile));
-const agent = createStaffAgent({ brand: brand.id, catalog });
-const staff = getStaff(brand.id);
+const agent = createStaffAgent({ brand: brand.id, gender: process.env.STAFF_GENDER, catalog });
+const staff = agent.persona;
 console.log(`[${brand.name} · 모델 ${agent.model} · 상품 ${agent.catalog.products.length}개 · ${agent.catalog.source}]`);
 console.log(`${agent.persona.name}: ${agent.persona.greeting}`);
 const rl = readline.createInterface({ input: stdin, output: stdout });
