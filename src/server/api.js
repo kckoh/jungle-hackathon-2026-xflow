@@ -149,7 +149,7 @@ export function apiPlugin(env) {
             else if (b.imageUrl) {
               const iu = new URL(b.imageUrl);
               if (iu.protocol !== 'https:' || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[|0\.)/.test(iu.hostname)) return send(res, 400, { error: 'https 공개 이미지 주소만 쓸 수 있어요' });
-              const r = await fetch(iu, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+              const r = await fetch(iu, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'error' });
               if (!r.ok) return send(res, 400, { error: `이미지 주소를 불러오지 못했어요 (HTTP ${r.status}). 이미지를 저장해서 파일로 올려 주세요.` });
               type = r.headers.get('content-type') || 'image/jpeg';
               if (!/^image\//.test(type)) return send(res, 400, { error: '이미지 주소가 아니에요' });

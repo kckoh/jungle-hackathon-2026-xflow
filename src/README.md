@@ -10,6 +10,7 @@ npm install
 cp .env.example .env   # OpenAI 키 입력
 npm run dev            # http://localhost:5173
 ```
+> 휴대폰 데모가 필요하면 `npm run dev:host` (같은 와이파이의 누구나 피팅 API = 내 OpenAI 키 요금을 쓸 수 있으니 필요할 때만 켜고 끄세요).
 
 ### 상품 목록 (직접 추가)
 입장 화면의 **상품 관리 (직접 추가)** 에서 사이트에서 고른 상품의 이름, 가격(`$168` 또는 `235000`), 종류, 상품 링크, 이미지(주소 또는 파일)를 넣으면 `data/catalog.json` 과 `data/images/` 에 저장되고 매장에 진열돼요.
