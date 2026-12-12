@@ -10,6 +10,7 @@ import { brandId, withBrand, initBrandPicker } from './brand.js';
 import { RealAvatar, HAIR } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
 import { loadRealMerch, addMerch } from './realMerch.js';
+import { startOrder } from './order.js';
 import { proxied } from './photoGarment.js';
 import { createPriceTags } from './priceTags.js';
 import { createFittingRoom, snapshotProduct } from './fitting.js';
@@ -244,7 +245,7 @@ $('fitAdd').addEventListener('click', () => { const worn = Object.values(player.
 function addToCart(p, size, quiet) { if (!p) return; const s = p.sizes[size] ?? p.sizes[0], hit = cart.find((c) => c.id === p.id && c.size === s); if (hit) hit.qty++; else cart.push({ id: p.id, size: s, qty: 1 }); renderCart(); if (!quiet) toast(`${p.name} ${s} 담았어요`); }
 function renderCart() {
   store.set('nova.cart', cart); const rows = cart.filter((c) => productById[c.id]), n = rows.reduce((a, c) => a + c.qty, 0); $('cartCount').textContent = n;
-  $('cartTotal').textContent = won(rows.reduce((a, c) => a + productById[c.id].price * c.qty, 0)); $('checkout').disabled = !n; if ($('cart').classList.contains('hidden')) return;
+  $('cartTotal').textContent = won(rows.reduce((a, c) => a + productById[c.id].price * c.qty, 0)); $('checkout').disabled = !n; $('checkout').classList.remove('hidden'); if ($('cart').classList.contains('hidden')) return;
   $('cartList').replaceChildren(...(rows.length ? rows.map((c) => {
     const p = productById[c.id], [r, t] = itemRow(p, [p.colorName, c.size].filter(Boolean).join(' · ')), q = el('div', 'qty'), minus = el('button', '', '−'), plus = el('button', '', '+'); minus.setAttribute('aria-label', '수량 줄이기'); plus.setAttribute('aria-label', '수량 늘리기');
     minus.onclick = () => { if (--c.qty < 1) cart.splice(cart.indexOf(c), 1); renderCart(); }; plus.onclick = () => { c.qty++; renderCart(); }; q.append(minus, el('span', '', c.qty), plus, el('b', '', won(p.price * c.qty))); t.append(q);
@@ -252,7 +253,11 @@ function renderCart() {
   }) : [el('p', 'empty', '아직 담은 상품이 없어요.')]));
 }
 $('cartBtn').addEventListener('click', () => { $('cart').classList.remove('hidden'); renderCart(); }); $('cartClose').addEventListener('click', () => $('cart').classList.add('hidden')); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) $('cart').classList.add('hidden'); });
-$('checkout').addEventListener('click', () => { const sum = $('cartTotal').textContent; cart.length = 0; renderCart(); $('cartList').replaceChildren(el('p', 'empty', `데모 주문이 끝났어요 (${sum}). 실제로 결제되거나 배송되지는 않아요.`)); });
+$('checkout').addEventListener('click', () => {
+  const rows = cart.filter((c) => productById[c.id]).map((c) => ({ ...c, p: productById[c.id] })); if (!rows.length) return;
+  const nodes = startOrder(rows, { onBack: renderCart, onDone: () => { rows.forEach((x) => { const k = cart.findIndex((c) => c.id === x.id && c.size === x.size); if (k >= 0) cart.splice(k, 1); }); renderCart(); } });
+  $('cartList').replaceChildren(...nodes); $('cartList').scrollTop = 0; $('checkout').classList.add('hidden');
+});
 
 // ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;
