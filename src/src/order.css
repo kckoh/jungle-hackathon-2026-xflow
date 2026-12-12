@@ -1,0 +1,7 @@
+#cartList .link { color: var(--mute); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; padding: 6px 0; }
+#cartList .link:hover { color: var(--ink); }
+.ord-lead { margin: 10px 0 18px; line-height: 1.5; }
+.ord { margin-bottom: 18px; } .ord h3 { font-size: 14px; color: var(--mute); font-weight: 600; } .ord .primary { width: 100%; margin-top: 14px; }
+.ord-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.ord-row > div { flex: 1; min-width: 0; } .ord-row b, .ord-row span { display: block; line-height: 1.4; } .ord-row span { font-size: 14px; }
+.ord-row .line { flex: none; min-width: 92px; } .ord-row.seen b { color: var(--mute); }
