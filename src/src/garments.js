@@ -137,7 +137,7 @@ export const inkFor = (color) => { const c = new THREE.Color(color).getHSL({}, T
 export function drawPrint(g, p, w) {
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = p.ink || inkFor(p.color);
   if (p.style === 'tee') {
-    g.font = `italic 900 ${w * .27}px "Helvetica Neue", Arial`; g.fillText('NOVA', 0, 0);
+    g.font = `italic 900 ${w * .22}px "Helvetica Neue", Arial`; g.fillText('XFLOW', 0, 0);
     g.font = `600 ${w * .052}px "Helvetica Neue", Arial`; g.fillText('DEPARTMENT STORE — SEOUL', 0, w * .19);
     g.fillRect(-w * .46, w * .26, w * .92, w * .012);
   } else if (p.style === 'hoodie') { g.font = `900 ${w * .2}px "Helvetica Neue", Arial`; g.fillText('ORBIT', 0, 0); g.lineWidth = w * .014; g.strokeStyle = g.fillStyle; g.beginPath(); g.ellipse(0, 0, w * .48, w * .15, -.18, 0, 7); g.stroke(); }

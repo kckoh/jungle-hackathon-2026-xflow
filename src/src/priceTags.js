@@ -10,7 +10,7 @@ function material(p) {
   const key = p.id + p.price; if (cache.has(key)) return cache.get(key);
   const c = document.createElement('canvas'); c.width = 640; c.height = 320; const g = c.getContext('2d');
   g.fillStyle = '#fbf9f4'; g.fillRect(0, 0, 640, 320); g.textBaseline = 'alphabetic';
-  g.fillStyle = '#5d564c'; g.font = `600 38px ${FONT}`; g.fillText([p.brand || 'NOVA DEPT.', p.colorName].filter(Boolean).join(' · ').slice(0, 32), 36, 66);
+  g.fillStyle = '#5d564c'; g.font = `600 38px ${FONT}`; g.fillText([p.brand || 'XFLOW DEPT.', p.colorName].filter(Boolean).join(' · ').slice(0, 32), 36, 66);
   g.fillStyle = '#1b1916'; let s = 66; do g.font = `700 ${s}px ${FONT}`; while (g.measureText(p.name).width > 568 && --s > 26); g.fillText(p.name, 36, 152, 568);
   g.font = `800 108px ${FONT}`; g.fillText(p.priceLabel || (p.price ? won(p.price) : '가격 미정'), 34, 278, 572);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;

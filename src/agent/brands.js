@@ -11,7 +11,7 @@ export const STAFF = {
     people: { female: '한서윤', male: '정우진' },
     gender: 'female',
     name: '한서윤',
-    store: 'NOVA DEPT. 아더에러 매장',
+    store: 'XFLOW DEPT. 아더에러 매장',
     hello: '어서 오세요~ 아더에러 매장이에요.',
     // 출처: adererror.com/kr/introduce (2026-12-12 확인)
     notes: `
@@ -30,7 +30,7 @@ export const STAFF = {
     people: { male: '윤도하', female: '김하린' },
     gender: 'male',
     name: '윤도하',
-    store: 'NOVA DEPT. 해칭룸 매장',
+    store: 'XFLOW DEPT. 해칭룸 매장',
     hello: '어서 오세요~ 해칭룸 매장이에요.',
     // 출처: hatchingroom.com/shopinfo/contact.html "About & Stockist" (2026-12-13 확인)
     notes: `

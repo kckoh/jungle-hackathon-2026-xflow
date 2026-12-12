@@ -84,3 +84,9 @@ body.fitting-open #pModel { opacity: 0; visibility: hidden; }
 #pModel { position: fixed; z-index: 5; left: 0; top: 0; bottom: 0; cursor: zoom-in; opacity: 0; visibility: hidden; transition: opacity .35s; } [data-mode=inspect] #pModel { opacity: 1; visibility: visible; }
 #pModel img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; mix-blend-mode: multiply; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); } #pModel figcaption { position: absolute; left: 26px; bottom: 24px; font-size: 13px; color: var(--mute); }
 .fit-box .saved { position: absolute; left: 8px; top: 8px; background: rgba(14,16,20,.72); color: #fff; padding: 3px 8px; border-radius: 4px; font-size: 12px; }
+/* 매장 메뉴, 피팅 사진 고르기, 입어본 모습 크게 보기 */
+.panel.menu { width: min(420px, 100%); display: grid; gap: 16px; } .panel.menu .field { margin: 0; }
+.row2.pick { margin-top: 8px; } .row2.pick .line { padding: 8px 6px; font-size: 13px; } .row2.pick .on { background: var(--ink); color: #fff; }
+#fitBig { border: 0; padding: 0; background: #fff; border-radius: 8px; overflow: hidden; margin: auto; } #fitBig::backdrop { background: rgba(14, 16, 20, .72); }
+#fitBig img { display: block; max-width: 94vw; max-height: calc(94vh - 70px); min-height: min(70vh, 720px); object-fit: contain; cursor: zoom-out; background: #e9edf1; }
+#fitBig .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; } #fitBig .acts a { text-align: center; text-decoration: none; padding: 11px 8px; font-size: 14px; }
