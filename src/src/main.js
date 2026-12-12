@@ -15,6 +15,7 @@ import { proxied } from './photoGarment.js';
 import { createPriceTags } from './priceTags.js';
 import { createFittingRoom, snapshotProduct } from './fitting.js';
 import { initManage } from './manage.js';
+import { initStaffChat } from './staffChat.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -309,6 +310,8 @@ $('checkout').addEventListener('click', () => {
   const nodes = startOrder(rows, { onBack: renderCart, onDone: () => { rows.forEach((x) => { const k = cart.findIndex((c) => c.id === x.id && c.size === x.size); if (k >= 0) cart.splice(k, 1); }); renderCart(); } });
   $('cartList').replaceChildren(...nodes); $('cartList').scrollTop = 0; $('checkout').classList.add('hidden');
 });
+// 매장 직원 대화 (T 키): 지금 장바구니와 보고 있는 상품(들고 보는 상품 → 가리키는 상품)을 같이 보냄
+initStaffChat({ nav: document.querySelector('#bar nav'), getContext: () => ({ cart: cart.filter((c) => productById[c.id]), viewing: state.product?.id || state.hot?.userData?.productId || null }), onOpen: () => { unlockPointer(); state.keys = {}; } });
 
 // ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;

@@ -8,6 +8,7 @@ import { SECTIONS as DEFAULT_SECTIONS } from './catalog.js';
 import { APP_ROOT, getConfig } from './config.js';
 import { createStorage } from './storage.js';
 import { BRANDS, getBrand } from './brands.js';
+import { handleAgent } from './agentApi.js';
 import { MIME, UserError, createCandidates, httpUrl, importProduct, makeSafeFetch, sniffImage } from './import.js';
 
 const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|hatchingroom\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com|d31flwjaqugbgy\.cloudfront\.net)$/; // 마지막은 아더에러 공식 사이트가 쓰는 이미지 CDN
@@ -367,6 +368,7 @@ export function createApiHandler(env = process.env, { allowAddress } = {}) {
       if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools, brand);
       if (u.pathname.startsWith('/api/catalog/') && req.method === 'DELETE') return await handleDeleteProduct(res, u.pathname, storage, brand);
       if (u.pathname === '/api/tryon' && req.method === 'POST') return await handleTryOn(req, res, env, storage);
+      if (u.pathname === '/api/agent') return await handleAgent(req, res, { env, brand, storage, readJson, sendJson });
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {
       if (e instanceof UserError) return sendJson(res, e.status4xx, { error: e.message });

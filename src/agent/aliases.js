@@ -3,18 +3,27 @@
 
 // 상품명 단어 → [대표 한국어 이름, ...별칭]  (위에서부터 먼저 맞는 것)
 const TYPE_WORDS = [
+  [['jacket', 'blouson'], ['자켓', '재킷', '점퍼', '아우터']],
+  [['parka', 'anorak'], ['파카', '점퍼', '아우터']],
+  [['coat'], ['코트', '아우터']],
+  [['vest'], ['조끼', '베스트']],
   [['t-shirt', 'tee'], ['반팔티', '티셔츠', '반팔', '티', '반팔티셔츠']],
   [['sweatshirt'], ['맨투맨', '스웨트셔츠', '스웻셔츠']],
-  [['zip-up', 'hoodie', 'hood'], ['후드집업', '후드', '후드티', '집업', '후디']],
+  [['zip-up'], ['후드집업', '집업', '후드', '후드티', '후디']],
+  [['hoodie', 'hood'], ['후드티', '후드', '후디']],
   [['cardigan'], ['가디건', '카디건']],
   [['knit', 'sweater'], ['니트', '스웨터']],
   [['shirt'], ['셔츠', '남방']],
+  [['skirt'], ['스커트', '치마']],
+  [['shorts'], ['반바지', '쇼츠']],
   [['jeans', 'denim'], ['청바지', '데님', '바지', '진']],
   [['pants', 'trousers'], ['바지', '팬츠']],
   [['beanie'], ['비니', '털모자', '모자']],
   [['cap'], ['모자', '캡', '볼캡']],
-  [['bag'], ['가방', '백']],
-  [['sneakers', 'shoes'], ['신발', '스니커즈', '운동화']],
+  [['tote'], ['토트백', '가방', '에코백', '백']],
+  [['bag', 'backpack', 'pouch'], ['가방', '백']],
+  [['sandal', 'sandals'], ['샌들', '신발']],
+  [['sneakers', 'shoes', 'loafer', 'boots'], ['신발', '스니커즈', '운동화', '구두']],
 ];
 // 무늬·특징 단어 → 별칭
 const FEATURE_WORDS = [
@@ -32,7 +41,10 @@ const COLORS = {
   'z-blue': ['블루', '파랑', '파란색'], blue: ['파랑', '블루', '파란색', '청'],
   white: ['흰색', '화이트', '하얀'], navy: ['네이비', '남색'], red: ['빨강', '레드', '빨간색'],
   green: ['초록', '그린'], beige: ['베이지'], brown: ['갈색', '브라운'], indigo: ['인디고', '진청'],
+  purple: ['보라', '퍼플', '보라색'], plum: ['자두색', '플럼', '보라'], burgundy: ['버건디', '와인', '자주'], olive: ['올리브', '카키'],
+  khaki: ['카키'], ivory: ['아이보리'], cream: ['크림', '아이보리'], orange: ['주황', '오렌지'], mint: ['민트'], camel: ['카멜'],
 };
+const SHADE = { light: '연한', dark: '진한' };
 const KIND_KO = { top: '상의', pants: '하의', shoes: '신발', cap: '모자', bag: '가방' };
 
 const baseName = (n) => String(n || '').replace(/\s*Product\.?\s*\d+\s*$/i, '').replace(/\s*\([^()]*\)\s*$/, '').trim();
@@ -53,9 +65,20 @@ export function aliasesFor(p) {
   if (!typeKo) typeKo = KIND_KO[p.type] || '';
   const feats = [];
   for (const [en, ko] of FEATURE_WORDS) if (en.some((w) => nameWords.includes(w))) { feats.push(ko[0]); ko.forEach((k) => tokens.add(k)); }
+  // 색: color 필드가 있으면 그것, 없으면(해칭룸처럼 이름 끝에 색이 붙은 경우) 상품명 속 색 단어
   const color = typeof p.color === 'string' ? p.color.toLowerCase() : '';
-  const colorKo = COLORS[color] || COLORS[color.split(/\s+/).pop()] || [];
+  let colorKo = COLORS[color] || COLORS[color.split(/\s+/).pop()] || [];
+  let colorLabel = colorKo[0] || '';
   if (color) { tokens.add(color); words(color).forEach((w) => tokens.add(w)); }
+  if (!color) {
+    const found = nameWords.map((w, i) => ({ w, i })).filter(({ w }) => COLORS[w]).slice(-2); // 끝쪽 색 최대 2개 (Blue Charcoal, Beige/Green)
+    if (found.length) {
+      colorKo = found.flatMap(({ w }) => COLORS[w]);
+      const shade = SHADE[nameWords[found[0].i - 1]] || '';
+      colorLabel = (shade ? shade + ' ' : '') + found.map(({ w }) => COLORS[w][0]).join('·');
+      found.forEach(({ w }) => tokens.add(w));
+    }
+  }
   colorKo.forEach((k) => tokens.add(k));
   const detailText = [...(p.details || []), p.material || ''].join(' ').toLowerCase();
   // 디테일 속 특징(로고, 체크 등)도 별칭에
@@ -63,7 +86,7 @@ export function aliasesFor(p) {
   // 이미 한국어 이름이면 그대로, 종류를 못 알아내면(일반 '상의' 뿐이면) 원래 이름을 씀 — '상의' 같은 일반 단어가 상품 이름처럼 잡히지 않게
   const hangul = /[\uAC00-\uD7A3]/.test(baseName(p.name));
   const generic = !typeTokens.size && !feats.length;
-  const ko = hangul || generic ? baseName(p.name) : [colorKo[0], ...feats, typeKo].filter(Boolean).join(' ');
+  const ko = hangul || generic ? baseName(p.name) : [colorLabel, ...feats, typeKo].filter(Boolean).join(' ');
   if (hangul) words(baseName(p.name)).forEach((w) => tokens.add(w));
   const out = { ko, tokens, typeTokens, detailText };
   cache.set(p, out);
@@ -91,7 +114,10 @@ export function mentionedProducts(text, catalog) {
   let work = String(text || '').toLowerCase();
   const keys = new Map();
   for (const p of catalog?.products || []) {
-    for (const n of [p.name, baseName(p.name), aliasesFor(p).ko]) {
+    const ko = aliasesFor(p).ko;
+    // "바지"처럼 한 단어짜리 일반 이름은 답변 속 아무 말과 겹칠 수 있어서 상품 언급으로 보지 않음
+    const koKey = ko && (ko.includes(' ') || ko === baseName(p.name)) ? ko : null;
+    for (const n of [p.name, baseName(p.name), koKey]) {
       const k = String(n || '').toLowerCase().trim();
       if (k.length < 2) continue;
       if (!keys.has(k)) keys.set(k, []);

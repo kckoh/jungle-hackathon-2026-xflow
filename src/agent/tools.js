@@ -93,17 +93,18 @@ export const TOOL_DEFS = [
   },
 ];
 
-// 장바구니 합계: 클라이언트가 보낸 가격은 믿지 않고 카탈로그에서 id로 다시 찾아 계산
+// 장바구니 합계: 클라이언트가 보낸 가격은 믿지 않고 카탈로그에서 id로 다시 찾아 계산 (수량 qty 반영, 1~20)
 export function cartSummary(catalog, items = []) {
   const lines = [];
   const unknown = [];
   for (const it of items || []) {
     const p = catalog.products.find((x) => x.id === it?.id);
     if (!p || typeof p.price !== 'number') { unknown.push(String(it?.id ?? '')); continue; }
-    lines.push({ id: p.id, name: cleanName(p.name), size: it.size ? String(it.size).slice(0, 10) : null, price: p.price });
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(it.qty) || 1)));
+    lines.push({ id: p.id, name: cleanName(p.name), name_ko: aliasesFor(p).ko, size: it.size ? String(it.size).slice(0, 10) : null, qty, price: p.price, line_total: p.price * qty });
   }
-  const total = lines.reduce((a, b) => a + b.price, 0);
-  return { count: lines.length, items: lines, total_krw: total, total_label: '₩' + total.toLocaleString('ko-KR'), ...(unknown.length ? { excluded_unknown_ids: unknown } : {}) };
+  const total = lines.reduce((a, b) => a + b.line_total, 0);
+  return { count: lines.reduce((a, b) => a + b.qty, 0), items: lines, total_krw: total, total_label: '₩' + total.toLocaleString('ko-KR'), ...(unknown.length ? { excluded_unknown_ids: unknown } : {}) };
 }
 
 // 한글 색·종류 이름 → 영문(카탈로그 표기) 동의어. ADER 는 블랙을 Noir 로 써요

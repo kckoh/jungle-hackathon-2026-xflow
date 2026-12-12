@@ -1,6 +1,7 @@
 // 매장 직원 에이전트: OpenAI Responses API + 함수 도구 루프. 매장 앱 연결 전 단독 테스트용.
 import OpenAI from 'openai';
-import { buildInstructions, PERSONA } from './persona.js';
+import { buildInstructions } from './persona.js';
+import { getStaff } from './brands.js';
 import { TOOL_DEFS, makeTools, loadCatalog, cartSummary } from './tools.js';
 import { mentionedProducts, aliasesFor } from './aliases.js';
 import { findAmounts, allowedAmounts, badAmounts, maskAmounts, readBudget, overBudgetMentions, SAYS_OVER } from './prices.js';
@@ -16,8 +17,12 @@ function finalText(res) {
   return (text || res.output_text || '').trim();
 }
 
-export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = process.env.OPENAI_AGENT_MODEL || DEFAULT_AGENT_MODEL, catalog = loadCatalog(), client } = {}) {
+export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = process.env.OPENAI_AGENT_MODEL || DEFAULT_AGENT_MODEL, catalog: rawCatalog = loadCatalog(), client, brand = 'ader', staff = getStaff(brand) } = {}) {
   if (!client && !apiKey) throw new Error('.env 에 OPENAI_API_KEY 가 없어요');
+  // 사이트에서 확인하지 않은 사이즈(수집 스크립트 기본값)는 직원이 사실로 말하지 않게 숨김
+  const catalog = staff.trustSizes === false
+    ? { ...rawCatalog, products: (rawCatalog.products || []).map((p) => ({ ...p, displaySizes: p.sizes, sizes: [] })) }
+    : rawCatalog;
   const openai = client || new OpenAI({ apiKey });
   let cart = []; // 손님 장바구니 [{ id, size }] (가격은 get_cart 가 카탈로그로 다시 계산)
   let budget = null; // 손님이 말한 예산(원). "예산 상관없어"면 해제
@@ -26,8 +31,8 @@ export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = 
   const remember = (ids) => { for (const id of [].concat(ids).filter(Boolean).reverse()) recent = [id, ...recent.filter((x) => x !== id)].slice(0, 12); };
   const tools = makeTools(catalog, () => cart, () => budget, () => ({ ids: recent, viewing }));
   const setViewing = (id) => { viewing = id && catalog.products.some((p) => p.id === id) ? id : null; if (viewing) remember(viewing); };
-  const setCart = (items) => { cart = Array.isArray(items) ? items.slice(0, 50).map((i) => ({ id: String(i?.id ?? ''), size: i?.size ?? null })) : []; };
-  const instructions = buildInstructions(catalog, PERSONA);
+  const setCart = (items) => { cart = Array.isArray(items) ? items.slice(0, 50).map((i) => ({ id: String(i?.id ?? '').slice(0, 64), size: i?.size == null ? null : String(i.size).slice(0, 10), qty: Math.max(1, Math.min(20, Math.floor(Number(i?.qty) || 1))) })) : []; };
+  const instructions = buildInstructions(catalog, staff);
   let input = []; // 대화 기록 (Responses API 입력 형식)
   let budgets = []; // 손님이 말한 금액(예산). 답변 가격 검사에서 허용
 
@@ -93,5 +98,5 @@ export function createStaffAgent({ apiKey = process.env.OPENAI_API_KEY, model = 
     return answer;
   }
 
-  return { persona: PERSONA, model, catalog, say, setCart, getCart: () => cart.slice(), getBudget: () => budget, setViewing, getRecent: () => recent.slice(), reset: () => { input = []; budgets = []; budget = null; recent = []; viewing = null; } };
+  return { persona: staff, brand, model, catalog, say, setCart, getCart: () => cart.slice(), getBudget: () => budget, setViewing, getRecent: () => recent.slice(), reset: () => { input = []; budgets = []; budget = null; recent = []; viewing = null; } };
 }

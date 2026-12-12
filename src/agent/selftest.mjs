@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { makeTools, loadCatalog, cartSummary, readableMaterial } from './tools.js';
 import { createStaffAgent } from './agent.js';
 import { findAmounts, readBudget, overBudgetMentions, maskAmounts } from './prices.js';
+import { STAFF, getStaff, linksFor } from './brands.js';
 import { loadDotEnv } from '../server/config.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +120,18 @@ assert.ok(seenInput.some((i) => i.role === 'developer' && i.content.includes('�
 assert.equal(makeTools(fx).get_recent_products().viewing_note, '손님이 지금 보고 있는 상품 없음');
 assert.equal(va.getRecent()[0], 'f-bn-gr', '답변 속 한국어 이름도 기억');
 console.log('애매한 말 테스트 통과');
+
+// 브랜드·수량·링크
+const qc = cartSummary(sample, [{ id: 'nv-tee-wht', size: 'L', qty: 2 }, { id: 'nv-cap-blk', qty: 99 }]);
+assert.equal(qc.total_krw, 39000 * 2 + 29000 * 20, '수량 반영(최대 20)');
+assert.equal(qc.count, 22);
+const hr = createStaffAgent({ client: vc, catalog: sample, brand: 'hatchingroom' });
+assert.equal(hr.persona.name, '윤도하');
+assert.ok(hr.catalog.products.every((p) => p.sizes.length === 0 && p.displaySizes), '확인 안 된 사이즈는 직원에게 숨김');
+assert.deepEqual(linksFor('그건 인스타 DM으로 문의 부탁드립니다~', getStaff('ader')), [{ label: '공식 인스타그램', url: 'https://www.instagram.com/ader_error/' }]);
+assert.deepEqual(linksFor('핑크 반팔티는 ₩129,000이에요.', getStaff('ader')), [], '문의 멘트 없으면 링크 없음');
+assert.ok(Object.values(STAFF).every((st) => !st.instagram || /^https:\/\/www\.instagram\.com\/[A-Za-z0-9_.]+\/$/.test(st.instagram)), '인스타 링크 형식');
+console.log('브랜드·수량·링크 테스트 통과');
 
 if (process.env.LIVE) {
   loadDotEnv();

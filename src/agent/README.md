@@ -39,3 +39,12 @@ npm run agent:prompt        # 실제로 들어가는 페르소나 프롬프트(�
 `server/api.js`에 `POST /api/agent` 같은 엔드포인트를 만들고 `createStaffAgent().say()`를 부르면 돼요. 세션별로 에이전트를 하나씩 두면 대화가 섞이지 않아요.
 
 장바구니·보고 있는 상품: 브라우저는 `POST /api/agent` 에 `{ message, cart: [{ id, size }], viewing: '상품 id' }` 를 보내요(`state.cart` 에서 id·size만, `viewing` 은 `state.current?.id` — 손님이 바라보고 있는 상품). 서버는 `agent.say(message, { cart, viewing })` 로 넘기고, "이거 얼마예요?" 같은 말은 viewing 상품으로 답해요. 가격은 브라우저 값을 쓰지 않고 카탈로그에서 id로 다시 계산해요(가격 조작 방지).
+
+## 매장 연결 (두 브랜드)
+
+- 직원: `agent/brands.js` — `ader` 한서윤, `hatchingroom` 윤도하. 카탈로그는 `server/brands.js` 의 `catalogFile` 을 `storage.readCatalog()` 로 읽는다.
+- CLI: `BRAND=hatchingroom npm run agent`
+- API: `GET /api/agent?brand=` → 인사말, `POST /api/agent?brand=` body `{message, sessionId, cart:[{id,size,qty}], viewing}` → `{reply, links}`.
+  - `OPENAI_API_KEY` 없으면 501, 메시지 500자, 세션 30분·최대 200개, 세션당 분당 20회.
+  - 답에 인스타/DM 얘기가 나오면 서버가 `links:[{label:'공식 인스타그램', url}]` 를 붙인다 (모델이 주소를 쓰지 않음).
+- 화면: 상단 "직원에게 물어보기" 또는 T 키, Esc 로 닫기 (`src/staffChat.js`).
