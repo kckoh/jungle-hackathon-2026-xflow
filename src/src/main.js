@@ -4,7 +4,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { buildStore, W, D, H } from './store.js';
+import { buildStore as buildAder, W, D, H } from './store.js';
+import { buildStore as buildHatchingroom } from './storeHatchingroom.js';
+import { brandId, withBrand, initBrandPicker } from './brand.js';
 import { RealAvatar, HAIR } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
 import { loadRealMerch, addMerch } from './realMerch.js';
@@ -31,7 +33,9 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environment = studioEnv; scene.environmentIntensity = 0.5;
 
-const shop = buildStore(scene);
+// 브랜드마다 매장 공간이 다르다 (입장 화면에서 고름)
+const shop = (brandId === 'hatchingroom' ? buildHatchingroom : buildAder)(scene);
+document.body.dataset.brand = brandId; initBrandPicker($('brands')).catch((e) => console.warn('브랜드 목록', e));
 const { colliders, interactables, mirror } = shop;
 const demoObjects = [...interactables];
 // 실제 매장을 환경맵으로 구워서 바닥·금속·유리가 매장을 비추게
@@ -331,8 +335,8 @@ async function mannequins(demo) {
   try { await usePlayer(me.gender); } catch (e) { console.error(e); $('loadMsg').textContent = '아바타를 불러오지 못했어요. 새로고침해 주세요.'; return; }
   setMode('create'); $('loading').classList.add('done'); requestAnimationFrame(loop);
   // 화면을 먼저 열고, 상품은 뒤에서 진열한다
-  fetch('/api/status').then((r) => r.json()).then((s) => { if (s.brand && s.catalogFile) shop.applyBrandTheme({ brand: s.brand }); $('fitKey').classList.toggle('hidden', !!s.openai); $('fitGo').classList.toggle('hidden', !s.openai); }).catch(() => {});
+  fetch(withBrand('/api/status')).then((r) => r.json()).then((s) => { if (s.brand && s.catalogFile) shop.applyBrandTheme({ brand: s.brand }); $('fitKey').classList.toggle('hidden', !!s.openai); $('fitGo').classList.toggle('hidden', !s.openai); }).catch(() => {});
   shop.displays.visible = false; let real = null;
-  try { const r = await fetch('/api/products'); const j = r.ok ? await r.json() : {}; await mannequins(!j.products?.length); if (j.products?.length) real = await loadRealMerch({ scene, shop, interactables, demoObjects }); } catch (e) { console.warn('상품 진열', e); }
+  try { const r = await fetch(withBrand('/api/products')); const j = r.ok ? await r.json() : {}; await mannequins(!j.products?.length); if (j.products?.length) real = await loadRealMerch({ scene, shop, interactables, demoObjects }); } catch (e) { console.warn('상품 진열', e); }
   if (!real) shop.displays.visible = true; stocking = false; tags.update(); window.__store.stocked = true; renderCart(); if (state.mode === 'fit') renderFit();
 })();

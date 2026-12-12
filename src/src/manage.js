@@ -1,4 +1,5 @@
 // ── 상품 관리: 사용자가 사이트에서 직접 고른 상품을 붙여넣어 진열 ─────────────
+import { withBrand } from './brand.js';
 import { priceText } from './products.js';
 import { proxied } from './photoGarment.js';
 const $ = (id) => document.getElementById(id);
@@ -23,7 +24,7 @@ async function fileToDataUrl(file, max = 1200) {
 }
 
 async function refresh() {
-  const c = await (await fetch('/api/catalog')).json();
+  const c = await (await fetch(withBrand('/api/catalog'))).json();
   $('mgCount').textContent = `(${c.products.length})`;
   const list = $('mgList'); list.replaceChildren();
   if (!c.products.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = '아직 없어요. 왼쪽에서 추가해 주세요.'; list.append(d); return; }
@@ -34,7 +35,7 @@ async function refresh() {
     const b = document.createElement('b'); b.textContent = p.name;
     t.append(b, document.createTextNode(`${KIND_LABEL[p.type] || p.type} · ${priceText(p)}`));
     const del = document.createElement('button'); del.className = 'rm'; del.textContent = '삭제';
-    del.onclick = async () => { await fetch('/api/catalog/' + encodeURIComponent(p.id), { method: 'DELETE' }); refresh(); };
+    del.onclick = async () => { await fetch(withBrand('/api/catalog/' + encodeURIComponent(p.id)), { method: 'DELETE' }); refresh(); };
     row.append(img, t, del); list.append(row);
   }
 }
@@ -53,7 +54,7 @@ export function initManage() {
     try {
       if (f.imageFile.files[0]) body.imageData = await fileToDataUrl(f.imageFile.files[0]);
       else body.imageUrl = f.imageUrl.value.trim();
-      const r = await fetch('/api/catalog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(withBrand('/api/catalog'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
       msg.textContent = `추가했어요: ${j.name}`; f.reset(); $('mgFileName').textContent = '또는 이미지 파일 올리기';
       refresh();

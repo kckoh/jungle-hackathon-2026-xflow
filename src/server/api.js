@@ -7,9 +7,10 @@ import { spawn } from 'child_process';
 import { SECTIONS as DEFAULT_SECTIONS } from './catalog.js';
 import { APP_ROOT, getConfig } from './config.js';
 import { createStorage } from './storage.js';
+import { BRANDS, getBrand } from './brands.js';
 import { MIME, UserError, createCandidates, httpUrl, importProduct, makeSafeFetch, sniffImage } from './import.js';
 
-const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com|d31flwjaqugbgy\.cloudfront\.net)$/; // 마지막은 아더에러 공식 사이트가 쓰는 이미지 CDN
+const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|hatchingroom\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com|d31flwjaqugbgy\.cloudfront\.net)$/; // 마지막은 아더에러 공식 사이트가 쓰는 이미지 CDN
 // CATALOG: ader(기본) / local / supreme-site(예전 이름, 호환용) 이면 로컬 목록(catalog.json), naver 면 네이버 쇼핑 검색
 const useLocalCatalog = (c) => ['ader', 'local', 'supreme-site'].includes(c || 'ader');
 const SLOT = { top: 'rail', pants: 'rail', shoes: 'shelf', cap: 'tableL', bag: 'tableR' };
@@ -55,8 +56,8 @@ function toProduct(p) {
   return {
     ...p,
     name: String(p.name).replace(/\s*Product\.?\s*\d+\s*$/i, '').trim(),
-    image: flat[0] || p.image,                         // 옷 전체가 보이는 상품 사진
-    modelImages: gallery.filter(isModel),              // 모델 착용 사진
+    image: p.modelImages ? p.image : flat[0] || p.image, // 옷 전체가 보이는 상품 사진
+    modelImages: p.modelImages || gallery.filter(isModel), // 모델 착용 사진 (수집 스크립트가 직접 표시했으면 그대로)
     slot: p.slot || SLOT[p.type],
   };
 }
@@ -73,41 +74,46 @@ async function naverSearch(env, query, display) {
   return j.items || [];
 }
 
+// 상품 목록이 없는 브랜드는 서버 시작 때 수집 스크립트를 한 번씩(차례로) 실행
 async function maybeAutoFetch(env, cfg, storage) {
   if (!cfg.autoFetch || !useLocalCatalog(cfg.catalogMode)) return;
-  try {
-    if (await storage.hasCatalog()) return;
-  } catch (e) {
-    console.warn('[nova] 저장소 초기 확인 실패:', e.message);
-    return;
-  }
-  const scriptPath = path.join(APP_ROOT, 'scripts', 'fetch-ader.mjs');
-  const localCatalogPath = path.join(APP_ROOT, 'data', 'catalog.json');
-  console.log('[nova] 상품 목록이 없어 scripts/fetch-ader.mjs 로 받아오는 중... (끝나면 새로고침)');
-  const child = spawn(process.execPath, [scriptPath], { cwd: APP_ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
-  child.on('exit', async (code) => {
-    if (code !== 0) {
-      console.log(`[nova] 상품 목록 받기 실패 (code ${code}). 상품 관리 화면에서 직접 추가할 수 있어요.`);
+  for (const brand of BRANDS) {
+    try {
+      if (await storage.hasCatalog(brand.catalogFile)) continue;
+    } catch (e) {
+      console.warn('[nova] 저장소 초기 확인 실패:', e.message);
       return;
+    }
+    const scriptPath = path.join(APP_ROOT, 'scripts', brand.script);
+    const localCatalogPath = path.join(APP_ROOT, 'data', brand.catalogFile);
+    console.log(`[nova] ${brand.name} 상품 목록이 없어 scripts/${brand.script} 로 받아오는 중... (끝나면 새로고침)`);
+    const code = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [scriptPath], { cwd: APP_ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+      child.on('exit', resolve);
+      child.on('error', () => resolve(1));
+    });
+    if (code !== 0) {
+      console.log(`[nova] ${brand.name} 상품 목록 받기 실패 (code ${code}). 상품 관리 화면에서 직접 추가할 수 있어요.`);
+      continue;
     }
     if (storage.isRemote && fs.existsSync(localCatalogPath)) {
       try {
-        await storage.writeCatalog(JSON.parse(fs.readFileSync(localCatalogPath, 'utf8')));
-        console.log('[nova] 초기 상품 목록을 원격 스토리지(S3)에 동기화했습니다.');
+        await storage.writeCatalog(JSON.parse(fs.readFileSync(localCatalogPath, 'utf8')), brand.catalogFile);
+        console.log(`[nova] ${brand.name} 초기 상품 목록을 원격 스토리지(S3)에 동기화했습니다.`);
       } catch (e) {
-        console.error('[nova] 초기 상품 목록 원격 동기화 실패:', e.message);
+        console.error(`[nova] ${brand.name} 초기 상품 목록 원격 동기화 실패:`, e.message);
       }
     }
-    console.log('[nova] 상품 목록 준비 완료. 브라우저를 새로고침하세요.');
-  });
+    console.log(`[nova] ${brand.name} 상품 목록 준비 완료. 브라우저를 새로고침하세요.`);
+  }
 }
 
-async function handleProducts(res, env, cfg, storage) {
+async function handleProducts(res, env, cfg, storage, brand) {
   if (useLocalCatalog(cfg.catalogMode)) {
-    if (!(await storage.hasCatalog())) {
+    if (!(await storage.hasCatalog(brand.catalogFile))) {
       return sendJson(res, 200, { demo: true, products: [], note: '상품 관리 화면에서 상품을 추가하세요' });
     }
-    const j = await storage.readCatalog();
+    const j = await storage.readCatalog(brand.catalogFile);
     const products = (j.products || []).map(toProduct);
     return sendJson(res, 200, { demo: products.length === 0, products, source: j.source, fetchedAt: j.fetchedAt });
   }
@@ -193,7 +199,7 @@ async function handleImport(req, res, env, { safeFetch, candidates }) {
   return sendJson(res, 200, await importProduct(b.url, { safeFetch, candidates, usdRate: Number(env.USD_TO_KRW || 1400) }));
 }
 
-async function handleCreateProduct(req, res, env, storage, { safeFetch, candidates }) {
+async function handleCreateProduct(req, res, env, storage, { safeFetch, candidates }, brand) {
   const b = await readJson(req);
   if (!b.name || !b.type || !SLOT[b.type]) throw new UserError('이름과 종류는 필수예요');
   const link = b.link ? httpUrl(/^[a-z][a-z\d+.-]*:/i.test(b.link) ? b.link : 'https://' + b.link) : null;
@@ -243,20 +249,20 @@ async function handleCreateProduct(req, res, env, storage, { safeFetch, candidat
     mine: b.mine === true || undefined,
   };
 
-  const c = await storage.readCatalog();
+  const c = await storage.readCatalog(brand.catalogFile);
   c.products = c.products || [];
   c.products.push(product);
-  await storage.writeCatalog(c);
+  await storage.writeCatalog(c, brand.catalogFile);
   if (cand) candidates.drop(cand);
   return sendJson(res, 200, { ...product, product: toProduct(product) });
 }
 
-async function handleDeleteProduct(res, pathname, storage) {
+async function handleDeleteProduct(res, pathname, storage, brand) {
   const id = decodeURIComponent(pathname.split('/').pop());
-  const c = await storage.readCatalog();
+  const c = await storage.readCatalog(brand.catalogFile);
   const p = (c.products || []).find((x) => x.id === id);
   c.products = (c.products || []).filter((x) => x.id !== id);
-  await storage.writeCatalog(c);
+  await storage.writeCatalog(c, brand.catalogFile);
   const name = p && localImgName(p.image);
   if (name) await storage.deleteImage(name);
   return sendJson(res, 200, { ok: true });
@@ -326,26 +332,36 @@ export function createApiHandler(env = process.env, { allowAddress } = {}) {
   return async function handleApi(req, res, next) {
     if (!req.url.startsWith('/api/')) return next?.();
     const u = new URL(req.url, 'http://localhost');
+    // ?brand=ader|hatchingroom — 없거나 모르는 값이면 기본 브랜드
+    const brand = getBrand(u.searchParams.get('brand'));
     try {
       if (crossSite(req)) return sendJson(res, 403, { error: '다른 사이트에서는 쓸 수 없어요' });
+      if (u.pathname === '/api/brands') {
+        const brands = await Promise.all(BRANDS.map(async (b) => {
+          const cat = await storage.readCatalog(b.catalogFile);
+          return { id: b.id, name: b.name, label: b.label, site: b.site, count: (cat.products || []).length };
+        }));
+        return sendJson(res, 200, { brands, default: BRANDS[0].id });
+      }
       if (u.pathname === '/api/status') {
-        const cat = await storage.readCatalog();
+        const cat = await storage.readCatalog(brand.catalogFile);
         return sendJson(res, 200, {
           naver: cfg.naverEnabled,
           openai: cfg.openaiEnabled,
           catalog: cfg.catalogMode,
           storage: storage.mode,
           catalogFile: (cat.products || []).length > 0,
-          brand: cat.brand || '',
+          brand: cat.brand || ((cat.products || []).length ? brand.name : ''),
+          brandId: brand.id,
         });
       }
-      if (u.pathname === '/api/products') return await handleProducts(res, env, cfg, storage);
+      if (u.pathname === '/api/products') return await handleProducts(res, env, cfg, storage, brand);
       if (u.pathname === '/api/img') return await handleImageProxy(res, u.searchParams.get('url'), diskDir);
       if (u.pathname === '/api/import' && req.method === 'POST') return await handleImport(req, res, env, tools);
       if (u.pathname.startsWith('/api/local-img/')) return await handleLocalImage(res, u.pathname, storage, tools.candidates);
-      if (u.pathname === '/api/catalog' && req.method === 'GET') return sendJson(res, 200, await storage.readCatalog());
-      if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools);
-      if (u.pathname.startsWith('/api/catalog/') && req.method === 'DELETE') return await handleDeleteProduct(res, u.pathname, storage);
+      if (u.pathname === '/api/catalog' && req.method === 'GET') return sendJson(res, 200, await storage.readCatalog(brand.catalogFile));
+      if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools, brand);
+      if (u.pathname.startsWith('/api/catalog/') && req.method === 'DELETE') return await handleDeleteProduct(res, u.pathname, storage, brand);
       if (u.pathname === '/api/tryon' && req.method === 'POST') return await handleTryOn(req, res, env, storage);
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {

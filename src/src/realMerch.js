@@ -1,3 +1,4 @@
+import { withBrand } from './brand.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { registerProduct, buildDisplay, buildFolded, won } from './products.js';
@@ -80,7 +81,7 @@ function lookbookOf(placed, n) {
  * 흰 배경 단독컷은 사진에서 오린 입체 상품으로, 배경을 뗄 수 없는 사진은 카드로 진열합니다.
  */
 export async function loadRealMerch({ scene, shop, interactables, demoObjects }) {
-  const r = await fetch('/api/products');
+  const r = await fetch(withBrand('/api/products'));
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || 'products API error');
   if (j.demo || !j.products.length) return null;

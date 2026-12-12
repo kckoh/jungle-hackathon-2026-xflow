@@ -1,4 +1,5 @@
 // ── 옷 가져오기: 사진(파일·붙여넣기·끌어 놓기)이나 쇼핑몰 링크 → 매장 상품 ─────────────
+import { withBrand } from './brand.js';
 import './importer.css';
 
 const TYPES = [['top', '상의'], ['pants', '하의'], ['shoes', '신발'], ['cap', '모자'], ['bag', '가방']];
@@ -169,7 +170,7 @@ export function createImporter({ onImported, toast } = {}) {
     const r = ++run; busy('가져오는 중'); say();
     try {
       const b = { name: name.value.trim(), type: S.type, style: S.type === 'top' ? S.style : undefined, price: price.value.trim(), brand: S.brand, link: S.link, outline: S.outline || undefined, mine: S.own === 'mine' || undefined, image: S.src };
-      const j = await post('/api/catalog', b, '저장하지 못했어요. 다시 해 주세요.');
+      const j = await post(withBrand('/api/catalog'), b, '저장하지 못했어요. 다시 해 주세요.');
       // 저장은 끝났으므로 도중에 창을 닫았어도 매장에는 알린다
       try { await onImported?.(j.product); toast?.(`'${j.product.name}' 가져왔어요`); } catch (err) { console.error(err); toast?.('옷은 저장했어요. 새로고침하면 매장에 보여요.'); }
       if (r === run) { reset(); dlg.close(); }
