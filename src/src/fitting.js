@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { priceText, buildDisplay } from './products.js';
+import { tryonKey, getTryon, putTryon, clearTryons } from './tryonCache.js';
 
 // ── 피팅룸: 내 전신 사진 + 상품 사진 → AI 실사 합성 ─────────────────────
 const $ = (id) => document.getElementById(id);
@@ -61,6 +62,19 @@ export function snapshotProduct(renderer, p, size = 768, env = null) {
 
 export function createFittingRoom({ renderer, proxied, env, onOpen, onClose }) {
   let product = null, garmentDataUrl = null, busy = false;
+  const request = () => ({ personImage, garmentUrl: product.image || undefined, garmentImage: garmentDataUrl || undefined, type: product.type, productName: product.name });
+  const goLabel = (again) => { $('fitGo').textContent = again ? '다시 만들기' : '이미지 만들기'; };
+  function showResult(image, saved) {
+    const img = document.createElement('img'), a = document.createElement('a'); img.src = image; img.alt = '피팅 결과'; a.className = 'dl'; a.href = image; a.download = 'nova-tryon.png'; a.textContent = '저장';
+    $('fitResult').replaceChildren(img, a); if (saved) { const t = document.createElement('small'); t.className = 'saved'; t.textContent = '전에 만든 결과'; $('fitResult').append(t); }
+    goLabel(true);
+  }
+  // 이 사진 + 이 상품으로 전에 만든 결과가 있으면 바로 보여 준다
+  async function showSaved() {
+    const p = product; goLabel(false); $('fitResult').innerHTML = '<span>여기에 입어본 모습이 나와요</span>'; if (!personImage || !p || busy) return;
+    const key = tryonKey(request()), hit = await getTryon(key);
+    if (hit && product === p && !busy && personImage && tryonKey(request()) === key) showResult(hit, true);
+  }
   const showPerson = () => {
     if (personImage) { const i = document.createElement('img'); i.src = personImage; i.alt = '내 사진'; $('fitPerson').replaceChildren(i); }
     else $('fitPerson').innerHTML = '<span>눌러서 전신 사진 올리기<br><small>정면, 몸 전체가 나오게</small></span>';
@@ -71,9 +85,9 @@ export function createFittingRoom({ renderer, proxied, env, onOpen, onClose }) {
     $('fitPerson').innerHTML = '<div class="spinner"></div>';
     try { personImage = await downscale(f); } catch (err) { $('fitPerson').textContent = '사진을 읽지 못했어요: ' + (err.message || err); return; }
     try { localStorage.setItem('nova.person', personImage); } catch { /* 용량 초과 시 메모리에만 */ }
-    showPerson();
+    showPerson(); showSaved();
   });
-  $('fitForget').addEventListener('click', () => { personImage = null; try { localStorage.removeItem('nova.person'); } catch { /* 없음 */ } showPerson(); });
+  $('fitForget').addEventListener('click', () => { personImage = null; try { localStorage.removeItem('nova.person'); } catch { /* 없음 */ } clearTryons(); showPerson(); showSaved(); });
   $('fitClose').addEventListener('click', close);
   $('fitBuy').addEventListener('click', () => { if (/^https?:\/\//i.test(product?.link || '')) window.open(product.link, '_blank', 'noopener'); });
   $('fitGo').addEventListener('click', generate);
@@ -97,31 +111,32 @@ export function createFittingRoom({ renderer, proxied, env, onOpen, onClose }) {
       strip.append(im);
     }
     $('fitBuy').disabled = !p.link;
-    $('fitResult').innerHTML = '<span>여기에 입어본 모습이 나와요</span>';
-    showPerson();
+    showPerson(); await showSaved();
     $('fitting').classList.remove('hidden');
     onOpen?.();
   }
   function close() { $('fitting').classList.add('hidden'); onClose?.(); }
 
+  // 만들기 버튼: 저장된 결과가 화면에 있으면 새로 만들고(다시 만들기), 없으면 저장된 것부터 찾는다
   async function generate() {
     if (busy) return;
     if (!personImage) { $('fitResult').innerHTML = '<span>먼저 왼쪽에 전신 사진을 올려주세요</span>'; return; }
+    const body = request(), key = tryonKey(body), p = product, again = $('fitGo').textContent === '다시 만들기';
+    if (!again) { const hit = await getTryon(key); if (hit) return showResult(hit, true); }
     busy = true; $('fitGo').disabled = true; $('fitGo').textContent = '만드는 중… 수십 초 걸려요';
     $('fitResult').innerHTML = '<div class="spinner"></div>';
+    let ok = false;
     try {
-      const r = await fetch('/api/tryon', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ personImage, garmentUrl: product.image || undefined, garmentImage: garmentDataUrl || undefined, type: product.type, productName: product.name }),
-      });
+      const r = await fetch('/api/tryon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || r.status);
-      $('fitResult').innerHTML = `<img src="${j.image}" alt="피팅 결과"><a class="dl" href="${j.image}" download="nova-tryon.png">저장</a>`;
+      await putTryon(key, j.image); // 도중에 다른 상품을 열었어도 결과는 보관
+      if (product === p) { showResult(j.image, false); ok = true; }
     } catch (e) {
-      const sp = document.createElement('span'); sp.className = 'err'; sp.textContent = '생성 실패: ' + String(e.message || e);
-      $('fitResult').replaceChildren(sp);
+      if (product === p) { const sp = document.createElement('span'); sp.className = 'err'; sp.textContent = '생성 실패: ' + String(e.message || e); $('fitResult').replaceChildren(sp); }
     } finally {
-      busy = false; $('fitGo').disabled = false; $('fitGo').textContent = '이미지 만들기';
+      busy = false; $('fitGo').disabled = false;
+      if (product !== p) showSaved(); else if (!ok) goLabel(again);
     }
   }
   return { open, close, get isOpen() { return !$('fitting').classList.contains('hidden'); } };

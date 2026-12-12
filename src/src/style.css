@@ -72,3 +72,4 @@ input[type=range] { width: 100%; accent-color: var(--ink); height: 22px; }
 /* 상품 화면: 모델 착용 사진을 3D 상품 옆에 그대로 세운다 */
 #pModel { position: fixed; z-index: 5; left: 0; top: 0; bottom: 0; cursor: zoom-in; opacity: 0; visibility: hidden; transition: opacity .35s; } [data-mode=inspect] #pModel { opacity: 1; visibility: visible; }
 #pModel img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; mix-blend-mode: multiply; -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); } #pModel figcaption { position: absolute; left: 26px; bottom: 24px; font-size: 13px; color: var(--mute); }
+.fit-box .saved { position: absolute; left: 8px; top: 8px; background: rgba(14,16,20,.72); color: #fff; padding: 3px 8px; border-radius: 4px; font-size: 12px; }
