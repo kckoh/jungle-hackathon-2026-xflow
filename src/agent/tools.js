@@ -188,17 +188,17 @@ export function makeTools(catalog, getCart = () => [], getBudget = () => null, g
       const p = list.find((x) => x.id === product_id);
       if (!p) return { ok: false, error: '매장 목록에 없는 상품이에요. search_products 로 다시 찾으세요' };
       if (typeof p.price !== 'number') return { ok: false, error: '가격이 없는 상품이라 담을 수 없어요' };
-      const options = sizeOptions(p), n = Math.max(1, Math.min(20, Math.floor(Number(qty) || 1)));
+      const options = sizeOptions(p), confirmed = !!p.sizes?.length, n = Math.max(1, Math.min(20, Math.floor(Number(qty) || 1)));
       let pick = matchSize(size, options);
       if (!pick && options.length === 1) pick = options[0];
       if (!pick && options.length > 1) {
         return size == null || size === ''
-          ? { ok: false, needs_size: true, product: summary(p).name_ko, size_options: options, note: '손님에게 이 중 어떤 사이즈로 담을지 물어보세요' }
-          : { ok: false, error: `"${size}" 는 이 상품 사이즈가 아니에요`, size_options: options };
+          ? { ok: false, needs_size: true, product: summary(p).name_ko, size_options: options, sizes_confirmed: confirmed, note: confirmed ? '손님에게 이 중 어떤 사이즈로 담을지 물어보세요' : '이 사이즈 목록은 매장 화면 선택지일 뿐 확인된 실제 사이즈 구성이 아니에요. 확인 안 된 값이라고 밝히고 물어보세요' }
+          : { ok: false, error: `"${size}" 는 이 상품 사이즈가 아니에요`, size_options: options, sizes_confirmed: confirmed };
       }
       if (!addItem) return { ok: false, error: '지금은 장바구니에 담을 수 없어요' };
       const r = addItem({ id: p.id, size: pick, qty: n });
-      return { ok: true, added: { id: p.id, name_ko: summary(p).name_ko, size: pick, qty: n }, ...(r?.duplicate ? { note: '이번 답변에서 이미 담은 상품이라 한 번만 담았어요' } : {}), cart: cartSummary(catalog, getCart()) };
+      return { ok: true, added: { id: p.id, name_ko: summary(p).name_ko, size: pick, qty: n }, sizes_confirmed: confirmed, ...(r?.duplicate ? { note: '이번 답변에서 이미 담은 상품이라 한 번만 담았어요' } : {}), cart: cartSummary(catalog, getCart()) };
     },
     search_products({ query, kind, max_price_krw }) {
       // 가격 조건이 없으면 손님이 말한 예산을 자동 적용
