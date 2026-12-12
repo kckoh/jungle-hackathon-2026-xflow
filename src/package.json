@@ -7,7 +7,11 @@
     "dev": "vite",
     "dev:host": "vite --host",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server/prod.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
     "heic2any": "^0.0.4",
