@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildStore as buildAder, W, D, H } from './store.js';
 import { buildStore as buildHatchingroom } from './storeHatchingroom.js';
 import { brandId, withBrand, initBrandPicker } from './brand.js';
-import { RealAvatar, HAIR } from './realAvatar.js';
+import { RealAvatar, HAIR, HAIR_STYLES } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
 import { loadRealMerch, addMerch } from './realMerch.js';
 import { startOrder } from './order.js';
@@ -83,7 +83,7 @@ const look = { hair: HAIR.black, skin: null };
 const SKIN = { fair: ['밝은 톤', [226, 186, 165]], light: ['자연스러운 톤', [212, 167, 142]], tan: ['그을린 톤', [180, 130, 102]], deep: ['짙은 톤', [116, 77, 58]] };
 try { localStorage.removeItem('nova.face'); } catch { /* 예전 얼굴 사진 저장분 정리 */ }
 const saved = store.get('nova.avatar', {});
-const me = { gender: saved.gender === 'female' ? 'female' : 'male', height: saved.height || 175, build: saved.build || 1, hair: saved.hair in HAIR ? saved.hair : 'black', skin: saved.skin in SKIN ? saved.skin : 'light' };
+const me = { gender: saved.gender === 'female' ? 'female' : 'male', height: saved.height || 175, build: saved.build || 1, hair: saved.hair in HAIR ? saved.hair : 'black', skin: saved.skin in SKIN ? saved.skin : 'light', style: saved.style || {} }; // style: 모델별 머리 스타일
 look.hair = HAIR[me.hair]; look.skin = SKIN[me.skin][1];
 const state = { mode: 'create', yaw: 0, pitch: -.06, third: false, keys: {}, vel: new THREE.Vector3(), speed: 0, goal: null, hot: null, product: null, size: 0, orbit: { yaw: .25, pitch: .04, dist: 1 }, back: null };
 const cart = store.get('nova.cart', []).filter((c) => c && c.id && c.size && c.qty > 0);
@@ -109,8 +109,10 @@ async function usePlayer(key) {
     if (player) { next.root.position.copy(player.root.position); next.root.rotation.copy(player.root.rotation); scene.remove(player.root); for (const t of Object.keys(next.worn)) if (next.worn[t]) next.takeOff(t); }
     player = next; worn.forEach(([p, f]) => player.wear(p, f)); scene.add(player.root);
   }
-  player.setHeight(me.height); player.setBuild(me.build); player.setLook(look); player.applyLayer();
+  player.setHeight(me.height); player.setBuild(me.build); player.setHairStyle(styleOf()); player.setLook(look); player.applyLayer(); renderStyles();
 }
+const styleOf = () => (me.style[me.gender] in HAIR_STYLES[me.gender] ? me.style[me.gender] : Object.keys(HAIR_STYLES[me.gender])[0]);
+function renderStyles() { $('hairStyle').replaceChildren(...Object.entries(HAIR_STYLES[me.gender]).map(([k, st]) => { const b = el('button', k === styleOf() ? 'on' : '', st.label); b.type = 'button'; b.onclick = () => { me.style[me.gender] = k; player?.setHairStyle(k); renderStyles(); store.set('nova.avatar', me); }; return b; })); }
 const buildName = (b) => (b < .95 ? '슬림' : b > 1.06 ? '건장' : '보통');
 function syncCreate() {
   $('height').value = me.height; $('heightOut').textContent = me.height + 'cm'; $('build').value = me.build; $('buildOut').textContent = buildName(me.build);

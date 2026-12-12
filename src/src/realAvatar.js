@@ -28,6 +28,21 @@ const BASIC = {
   shoes: { id: 'basic-shoes', type: 'shoes', color: 0xe9e6df, accent: 0xb9b4a8 },
 };
 
+// 머리 스타일. 남성: 두피 위 머리카락 층의 길이·빗는 방향 / 여성: 긴 머리 메쉬를 자르는 높이
+//   len 길이(m), a [옆 길이, 윗 길이, 앞머리 추가 길이, 세우는 정도], b [윗머리를 앞(+)·뒤(-)로, 앞머리를 위(+)·아래(-)로, 앞머리를 앞으로]
+export const HAIR_STYLES = {
+  male: {
+    crop: { label: '기본', len: .027, a: [.42, 1.35, .5, .62], b: [.55, 1, .25] },
+    buzz: { label: '반삭', len: .009, a: [.85, 1, 0, .9], b: [.1, .2, .05] },
+    volume: { label: '볼륨', len: .04, a: [.36, 1.5, .7, .82], b: [.15, 1.7, .1] },
+    fringe: { label: '내린 머리', len: .037, a: [.45, 1.25, .55, .5], b: [.75, -2.2, .2] },
+    back: { label: '올백', len: .036, a: [.38, 1.3, .5, .45], b: [-1.3, 1.1, -.5] },
+  },
+  female: {
+    wave: { label: '웨이브' }, straight: { label: '스트레이트', cards: false },
+    mid: { label: '중단발', cards: false, cut: -.11 }, bob: { label: '단발', cards: false, cut: -.055 },
+  },
+};
 export const HAIR = { black: 0x1d1815, brown: 0x4a3222, light: 0x8a6238, blonde: null, ash: 0x77716b };
 
 // 피부: 은은한 유분기와 윤곽의 붉은 기(피부 속 산란 흉내)
@@ -98,7 +113,8 @@ export class RealAvatar {
     this.boneInv = { head: inv(this.bones.head), spine: inv(this.bones.spine), neck: inv(this.bones.neck), pelvis: inv(this.bones.pelvis), lFoot: inv(this.bones.lFoot), rFoot: inv(this.bones.rFoot) };
 
     this._analyzeBody();
-    this._sculptFace(); this._groomHair();
+    this.headM = this.head.matrixWorld.clone(); // 바인드 포즈 기준 (이후 키·위치가 바뀌어도 그대로)
+    this._sculptFace(); this._groomHair(); this.hairStyle = Object.keys(HAIR_STYLES[this.presetKey] || {})[0];
 
     this.mixer = new THREE.AnimationMixer(this.model);
     this.actions = {
@@ -464,8 +480,9 @@ export class RealAvatar {
     const ratio = ref.map((v, k) => (skin ? THREE.MathUtils.clamp(skin[k] / (v / n), .3, 1.6) : 1));
     const hairMask = this._hairMask(d, S, female), hc = hair == null ? null : new THREE.Color(hair).getRGB({}, THREE.SRGBColorSpace);
     let hl = 0, hn = 0; for (let k = 0; k < S * S; k += 7) if (hairMask[k] > .9) { hl += lum(k * 4); hn++; } hl = hl / hn || 100;
+    const back = female ? this._backUV(S) : null; // 뒷머리가 쓰는 텍스처 칸은 눈·치아 칸과 겹쳐도 머리카락으로 칠한다
     for (let k = 0; k < S * S; k++) {
-      const i = k * 4, u = k % S / S, v = (k / S | 0) / S, h = hairMask[k], special = v > .6 && u < .135 + (v - .6) * .33 || v > .838 && Math.hypot(u - .27, v - .93) < .088;
+      const i = k * 4, u = k % S / S, v = (k / S | 0) / S, h = hairMask[k], special = !(back && back[k]) && (v > .6 && u < .135 + (v - .6) * .33 || v > .838 && Math.hypot(u - .27, v - .93) < .088);
       if (special) { // 눈동자: 짙은 갈색으로
         const e = Math.hypot(u - .2635, v - .932); if (hc && e < .019) { const l = lum(i) / 255; if (l < .72) { d[i] = l * 120; d[i + 1] = l * 78; d[i + 2] = l * 52; } }
         continue;
@@ -489,9 +506,16 @@ export class RealAvatar {
       r.fillStyle = 'rgb(0,140,0)'; r.fillRect(0, 0, 512, 512); spot(.5, .3, .022, .06, .45); spot(.5, .21, .07, .03, .48); spot(.5, .407, .045, .02, .38); r.filter = 'none'; r.fillStyle = 'rgb(0,20,0)'; r.fillRect(0, .6 * 512, .36 * 512, .4 * 512);
       const t = new THREE.CanvasTexture(q); t.flipY = false; this.headMat.roughnessMap = t; this.headMat.needsUpdate = true;
     }
+    this._styleHair();
     // 손·목: 같은 비율로
     const lin = ratio.map((r) => r ** 2.2); this.bodyMat.color.setRGB(...lin);
-    if (this.hairMat) { if (hc) { const t = new THREE.Color(hair); const k = 1 / .035; this.hairMat.color.setRGB(Math.min(2.5, t.r * k), Math.min(2.5, t.g * k * 1.15), Math.min(2.5, t.b * k * 1.4)); } else this.hairMat.color.set(0xffffff); }
+    if (this.hairMat?.map) { // 머리 가닥(긴 머리 위에 덧댄 층)도 같은 색으로: 밝기만 남기고 색을 입힌다
+      const img = (this.cardSrc ||= this.hairMat.map.image), w = Math.min(1024, img.width), hgt = Math.min(1024, img.height), q = document.createElement('canvas'); q.width = w; q.height = hgt;
+      const x = q.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, hgt);
+      if (hc) { const m = x.getImageData(0, 0, w, hgt), e = m.data; let sum = 0, cnt = 0; for (let k = 0; k < e.length; k += 28) if (e[k + 3] > 128) { sum += .299 * e[k] + .587 * e[k + 1] + .114 * e[k + 2]; cnt++; } const avg = sum / cnt || 60;
+        for (let k = 0; k < e.length; k += 4) { const l = (.299 * e[k] + .587 * e[k + 1] + .114 * e[k + 2]) / avg, f = .35 + .65 * Math.min(2.2, l) ** 1.25; e[k] = Math.min(255, hc.r * 255 * f); e[k + 1] = Math.min(255, hc.g * 255 * f); e[k + 2] = Math.min(255, hc.b * 255 * f); } x.putImageData(m, 0, 0); }
+      const o = this.hairMat.map, t = new THREE.CanvasTexture(q); t.flipY = o.flipY; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.anisotropy = 8; this.hairMat.map = t; this.hairMat.color.set(0xffffff); this.hairMat.needsUpdate = true; if (o.image !== this.cardSrc) o.dispose();
+    }
   }
 
   // 얼굴형 다듬기: 뼈대의 눈·코·입 위치를 기준으로 눈은 또렷하게, 코와 턱선은 갸름하게
@@ -542,16 +566,16 @@ export class RealAvatar {
   _groomHair() {
     if (this.presetKey === 'female') return;
     const inv = this.head.matrixWorld.clone().invert(), dir = (x, y, z) => new THREE.Vector3(x, y, z).transformDirection(inv), unit = new THREE.Vector3().setFromMatrixScale(inv).x;
-    this.hairU = { len: { value: .027 * unit }, mask: { value: null }, strand: { value: strands() }, fwd: { value: dir(0, 0, 1) }, up: { value: dir(0, 1, 0) } }; this.shells = [];
+    this.hairU = { unit, a: { value: new THREE.Vector4(.42, 1.35, .5, .62) }, b: { value: new THREE.Vector3(.55, 1, .25) }, len: { value: .027 * unit }, mask: { value: null }, strand: { value: strands() }, fwd: { value: dir(0, 0, 1) }, up: { value: dir(0, 1, 0) } }; this.shells = [];
     const N = 26;
     for (let i = 1; i <= N; i++) {
       const m = new THREE.MeshPhysicalMaterial({ roughness: .62, specularIntensity: .16, envMapIntensity: .45 }), h = i / N, U = this.hairU;
       m.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, { uLen: U.len, uMask: U.mask, uStrand: U.strand, uFwd: U.fwd, uUp: U.up, uH: { value: h } });
-        s.vertexShader = 'uniform float uLen, uH; uniform vec3 uFwd, uUp; uniform sampler2D uMask;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        Object.assign(s.uniforms, { uA: U.a, uB: U.b, uLen: U.len, uMask: U.mask, uStrand: U.strand, uFwd: U.fwd, uUp: U.up, uH: { value: h } });
+        s.vertexShader = 'uniform float uLen, uH; uniform vec4 uA; uniform vec3 uB; uniform vec3 uFwd, uUp; uniform sampler2D uMask;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
           { float k = smoothstep(.55, 1., texture2D(uMask, uv).r), top = clamp(dot(normal, uUp), 0., 1.), front = clamp(dot(normal, uFwd), 0., 1.);
-            float L = uLen * k * mix(.42, 1.35, smoothstep(.05, .8, top)) * (1. + front * .5);
-            vec3 comb = uFwd * mix(-.35, .55, top) - uUp * mix(.8, .0, top) + uUp * front * mix(.15, .5, top) + uFwd * front * .25; transformed += normal * L * (uH * .62) + comb * L * uH * uH * .95; }`);
+            float L = uLen * k * mix(uA.x, uA.y, smoothstep(.05, .8, top)) * (1. + front * uA.z);
+            vec3 comb = uFwd * mix(-.35, uB.x, top) - uUp * mix(.8, .0, top) + uUp * front * mix(.15, .5, top) * uB.y + uFwd * front * uB.z; transformed += normal * L * (uH * uA.w) + comb * L * uH * uH * .95; }`);
         s.fragmentShader = 'uniform float uH; uniform sampler2D uMask, uStrand;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           { float k = smoothstep(.55, 1., texture2D(uMask, vMapUv).r); vec4 st = texture2D(uStrand, vMapUv * vec2(2.6, 2.2)); float a = st.r * (.35 + .75 * k) - uH * .93; float w = max(fwidth(a), .02); a = clamp(a / w + .5, 0., 1.) * step(.04, k); if (a < .5) discard;
             diffuseColor.rgb *= mix(.45, 1.5, uH) * (.6 + st.g * .9); }`);
@@ -560,6 +584,41 @@ export class RealAvatar {
       const o = new THREE.SkinnedMesh(this.head.geometry, m); o.position.copy(this.head.position); o.quaternion.copy(this.head.quaternion); o.scale.copy(this.head.scale); this.head.parent.add(o); o.updateMatrixWorld(true); o.bind(this.head.skeleton, this.head.bindMatrix);
       o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; this.shells.push(o);
     }
+  }
+
+  /** 머리 스타일 바꾸기 (HAIR_STYLES 의 키) */
+  setHairStyle(key) { if (!HAIR_STYLES[this.presetKey]?.[key] || key === this.hairStyle && this.styled === key) return; this.hairStyle = key; this._styleHair(); }
+  _styleHair() {
+    const st = HAIR_STYLES[this.presetKey]?.[this.hairStyle]; if (!st || !this.hm) return; this.styled = this.hairStyle;
+    if (this.shells) { const U = this.hairU; U.len.value = st.len * U.unit; U.a.value.set(...st.a); U.b.value.set(...st.b); return; }
+    // 긴 머리: 가닥 메쉬를 켜고 끄고, 자르는 높이 아래의 머리카락을 그 높이로 말아 올린다
+    this.model.traverse((o) => { if (o.isMesh && o.material === this.hairMat) o.visible = st.cards !== false && !this.isMannequin; });
+    const g = this.head.geometry, P = g.attributes.position, uv = g.attributes.uv, S = Math.sqrt(this.hm.length), M = this.headM, I = M.clone().invert(), v = new THREE.Vector3();
+    this.hairBase ||= P.array.slice(); P.array.set(this.hairBase);
+    if (st.cut != null) {
+      const cutY = this.j.neck.y + st.cut, cx = this.j.head.x, cz = this.j.head.z - .01;
+      for (let i = 0; i < P.count; i++) {
+        const m = this.hm[Math.min(S - 1, uv.getY(i) * S | 0) * S + Math.min(S - 1, uv.getX(i) * S | 0)]; if (m < .5) continue;
+        v.fromBufferAttribute(P, i).applyMatrix4(M); const below = cutY - v.y; if (below <= 0) continue;
+        const k = 1 - .3 * smooth(0, .12, below); v.y = cutY - below * .06; v.x = cx + (v.x - cx) * k; v.z = cz + (v.z - cz) * k; // 끝을 안쪽으로
+        v.applyMatrix4(I); P.setXYZ(i, v.x, v.y, v.z);
+      }
+    }
+    P.needsUpdate = true;
+  }
+
+  // 머리 뒤쪽(얼굴·눈·입 뒤)에 있는 면이 텍스처에서 차지하는 자리
+  _backUV(S) {
+    if (this.backUV) return this.backUV;
+    const g = this.head.geometry, P = g.attributes.position, uv = g.attributes.uv, ix = g.index, v = new THREE.Vector3(), z0 = this.j.head.z - .012;
+    const behind = new Uint8Array(uv.count); for (let i = 0; i < uv.count; i++) behind[i] = v.fromBufferAttribute(P, i).applyMatrix4(this.headM).z < z0 ? 1 : 0;
+    const c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = x.strokeStyle = '#fff'; x.lineWidth = 3; x.lineJoin = 'round';
+    for (let t = 0, n = ix ? ix.count : uv.count; t < n; t += 3) {
+      const a = ix ? ix.getX(t) : t, b = ix ? ix.getX(t + 1) : t + 1, d = ix ? ix.getX(t + 2) : t + 2; if (!(behind[a] && behind[b] && behind[d])) continue;
+      x.beginPath(); x.moveTo(uv.getX(a) * S, uv.getY(a) * S); x.lineTo(uv.getX(b) * S, uv.getY(b) * S); x.lineTo(uv.getX(d) * S, uv.getY(d) * S); x.closePath(); x.fill(); x.stroke();
+    }
+    const px = x.getImageData(0, 0, S, S).data, out = new Uint8Array(S * S); for (let k = 0; k < out.length; k++) out[k] = px[k * 4 + 3] > 127 ? 1 : 0;
+    return (this.backUV = out);
   }
 
   _hairMask(d, S, female) {
@@ -579,6 +638,7 @@ export class RealAvatar {
 
   // 매장 마네킹: 피부·머리를 무광 단색으로
   toMannequin(color = 0xd9d4ca) {
+    this.isMannequin = true;
     const m = new THREE.MeshStandardMaterial({ color, roughness: .55 });
     this.model.traverse((o) => { if (o.isMesh && (o.material === this.bodyMat || o.material === this.headMat)) o.material = m; if (o.isMesh && this.hairMat && o.material === this.hairMat || this.shells?.includes(o)) o.visible = false; });
     this.mixer.update(0); return this;
