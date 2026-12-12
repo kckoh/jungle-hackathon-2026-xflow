@@ -1,4 +1,4 @@
-// 상품 목록(catalog.json)과 이미지 저장소.
+// 상품 목록(브랜드별 catalog*.json)과 이미지 저장소.
 // S3 호환 환경변수(Railway Bucket / Cloudflare R2 / AWS S3)가 설정되면 오브젝트 스토리지를 쓰고,
 // 없으면 로컬 data/ 폴더를 사용합니다.
 import crypto from 'crypto';
@@ -6,6 +6,8 @@ import fs from 'fs';
 import path from 'path';
 import { getConfig } from './config.js';
 
+// 브랜드별 상품 목록 파일 이름 (server/brands.js 의 catalogFile). 기본은 기존 catalog.json
+const DEFAULT_CATALOG = 'catalog.json';
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -91,41 +93,41 @@ export function createStorage(env = process.env) {
 
   if (cfg.s3Enabled) {
     const s3 = createS3Client(cfg.s3);
-    let catalogCache = null; // { data, exists, t }
+    const catalogCache = new Map(); // file → { data, exists, t }
     const CATALOG_TTL_MS = 15_000;
 
-    async function loadCatalog(force = false) {
-      if (!force && catalogCache && Date.now() - catalogCache.t < CATALOG_TTL_MS) {
-        return catalogCache;
-      }
-      const res = await s3.request('GET', 'catalog.json');
+    async function loadCatalog(file) {
+      const hit = catalogCache.get(file);
+      if (hit && Date.now() - hit.t < CATALOG_TTL_MS) return hit;
+      const res = await s3.request('GET', file);
+      let entry;
       if (res.status === 404) {
-        catalogCache = { data: { products: [] }, exists: false, t: Date.now() };
-        return catalogCache;
+        entry = { data: { products: [] }, exists: false, t: Date.now() };
+      } else {
+        if (!res.ok) throw new Error(`S3 ${file} 읽기 실패 (${res.status})`);
+        entry = { data: JSON.parse(await res.text()), exists: true, t: Date.now() };
       }
-      if (!res.ok) throw new Error(`S3 catalog.json 읽기 실패 (${res.status})`);
-      const data = JSON.parse(await res.text());
-      catalogCache = { data, exists: true, t: Date.now() };
-      return catalogCache;
+      catalogCache.set(file, entry);
+      return entry;
     }
 
     return {
       isRemote: true,
       mode: 's3',
-      async hasCatalog() {
-        return (await loadCatalog()).exists;
+      async hasCatalog(file = DEFAULT_CATALOG) {
+        return (await loadCatalog(file)).exists;
       },
-      async readCatalog() {
-        const { data } = await loadCatalog();
+      async readCatalog(file = DEFAULT_CATALOG) {
+        const { data } = await loadCatalog(file);
         return structuredClone(data);
       },
-      async writeCatalog(data) {
+      async writeCatalog(data, file = DEFAULT_CATALOG) {
         const body = Buffer.from(JSON.stringify(data, null, 2), 'utf8');
-        const res = await s3.request('PUT', 'catalog.json', body, {
+        const res = await s3.request('PUT', file, body, {
           'Content-Type': 'application/json; charset=utf-8',
         });
-        if (!res.ok) throw new Error(`S3 catalog.json 저장 실패 (${res.status}): ${await res.text()}`);
-        catalogCache = { data: structuredClone(data), exists: true, t: Date.now() };
+        if (!res.ok) throw new Error(`S3 ${file} 저장 실패 (${res.status}): ${await res.text()}`);
+        catalogCache.set(file, { data: structuredClone(data), exists: true, t: Date.now() });
       },
       async putImage(filename, buf, contentType) {
         const res = await s3.request('PUT', `images/${filename}`, buf, {
@@ -151,21 +153,22 @@ export function createStorage(env = process.env) {
     };
   }
 
-  const catalogFile = path.join(cfg.dataDir, 'catalog.json');
+  const catalogPath = (file) => path.join(cfg.dataDir, file);
   const imgDir = path.join(cfg.dataDir, 'images');
 
   return {
     isRemote: false,
     mode: 'local',
-    async hasCatalog() {
-      return fs.existsSync(catalogFile);
+    async hasCatalog(file = DEFAULT_CATALOG) {
+      return fs.existsSync(catalogPath(file));
     },
-    async readCatalog() {
-      return fs.existsSync(catalogFile) ? JSON.parse(fs.readFileSync(catalogFile, 'utf8')) : { products: [] };
+    async readCatalog(file = DEFAULT_CATALOG) {
+      const f = catalogPath(file);
+      return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : { products: [] };
     },
-    async writeCatalog(data) {
+    async writeCatalog(data, file = DEFAULT_CATALOG) {
       fs.mkdirSync(cfg.dataDir, { recursive: true });
-      fs.writeFileSync(catalogFile, JSON.stringify(data, null, 2));
+      fs.writeFileSync(catalogPath(file), JSON.stringify(data, null, 2));
     },
     async putImage(filename, buf) {
       fs.mkdirSync(imgDir, { recursive: true });
