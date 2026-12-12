@@ -7,7 +7,9 @@ import { SECTIONS as DEFAULT_SECTIONS } from './catalog.js';
 import { APP_ROOT, getConfig } from './config.js';
 import { createStorage } from './storage.js';
 
-const IMG_HOSTS = /(^|\.)(pstatic\.net|supreme\.com|shopify\.com|adererror\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com)$/;
+const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com)$/;
+// CATALOG: ader(기본) / local / supreme-site(예전 이름, 호환용) 이면 로컬 목록(catalog.json), naver 면 네이버 쇼핑 검색
+const useLocalCatalog = (c) => ['ader', 'local', 'supreme-site'].includes(c || 'ader');
 const PRIVATE_HOSTS = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[|0\.)/;
 const SLOT = { top: 'rail', pants: 'rail', shoes: 'shelf', cap: 'tableL', bag: 'tableR' };
 const SIZES = { top: ['S', 'M', 'L', 'XL'], pants: ['30', '32', '34', '36'], shoes: ['250', '260', '270', '280'], cap: ['FREE'], bag: ['FREE'] };
@@ -49,7 +51,7 @@ async function naverSearch(env, query, display) {
 }
 
 async function maybeAutoFetch(env, cfg, storage) {
-  if (!cfg.autoFetch || cfg.catalogMode !== 'supreme-site') return;
+  if (!cfg.autoFetch || !useLocalCatalog(cfg.catalogMode)) return;
   try {
     if (await storage.hasCatalog()) return;
   } catch (e) {
@@ -78,7 +80,7 @@ async function maybeAutoFetch(env, cfg, storage) {
 }
 
 async function handleProducts(res, env, cfg, storage) {
-  if (cfg.catalogMode === 'supreme-site') {
+  if (useLocalCatalog(cfg.catalogMode)) {
     if (!(await storage.hasCatalog())) {
       return sendJson(res, 200, { demo: true, products: [], note: '상품 관리 화면에서 상품을 추가하세요' });
     }
@@ -268,7 +270,7 @@ export function createApiHandler(env = process.env) {
           openai: cfg.openaiEnabled,
           catalog: cfg.catalogMode,
           storage: storage.mode,
-          supremeFile: (cat.products || []).length > 0,
+          catalogFile: (cat.products || []).length > 0,
           brand: cat.brand || '',
         });
       }

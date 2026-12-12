@@ -54,7 +54,7 @@ export function getConfig(env = process.env) {
   return {
     port: Number(env.PORT || 3000),
     host: env.HOST || '0.0.0.0',
-    catalogMode: env.CATALOG || 'supreme-site',
+    catalogMode: env.CATALOG || 'ader',
     autoFetch: env.AUTO_FETCH !== '0',
     openaiEnabled: !!env.OPENAI_API_KEY,
     naverEnabled: !!(env.NAVER_CLIENT_ID && env.NAVER_CLIENT_SECRET),

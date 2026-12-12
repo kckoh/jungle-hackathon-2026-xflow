@@ -294,8 +294,8 @@ function updateCamera(dt) {
 let realCount = 0;
 fetch('/api/status').then((r) => r.json()).then((st) => {
   const el = $('status');
-  el.textContent = `상품 목록: ${st.supremeFile ? `${st.brand || '실제'} 상품 진열` : '아직 없음 → 데모 상품 (상품 관리에서 추가)'} · 실사 피팅(OpenAI): ${st.openai ? '연결됨' : '키 없음'}`;
-  if (st.supremeFile && st.openai) el.classList.add('ok');
+  el.textContent = `상품 목록: ${st.catalogFile ? `${st.brand || '실제'} 상품 진열` : '아직 없음 → 데모 상품 (상품 관리에서 추가)'} · 실사 피팅(OpenAI): ${st.openai ? '연결됨' : '키 없음'}`;
+  if (st.catalogFile && st.openai) el.classList.add('ok');
   if (st.brand) { applyBrandTheme({ brand: st.brand }); document.body.classList.add('brand-theme'); }
 }).catch(() => { $('status').textContent = 'API 서버에 연결할 수 없어요 (npm run dev 로 실행했는지 확인)'; });
 loadRealMerch({ scene, slots, interactables, demoObjects, W })
