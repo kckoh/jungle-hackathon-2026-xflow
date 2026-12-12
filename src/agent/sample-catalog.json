@@ -1,0 +1,14 @@
+{
+  "brand": "NOVA DEPT.",
+  "note": "레포용 가상 샘플 상품이에요. 실제 브랜드 상품이 아니에요.",
+  "products": [
+    { "id": "nv-tee-wht", "name": "NOVA 로고 반팔 티셔츠", "brand": "NOVA DEPT.", "type": "top", "style": "tee 티셔츠 반팔", "color": "화이트", "price": 39000, "sizes": ["S", "M", "L", "XL"] },
+    { "id": "nv-hood-gry", "name": "오버핏 후디", "brand": "NOVA DEPT.", "type": "top", "style": "hoodie 후드 오버핏", "color": "그레이", "price": 89000, "sizes": ["S", "M", "L", "XL"] },
+    { "id": "nv-knit-nvy", "name": "라운드 니트", "brand": "NOVA DEPT.", "type": "top", "style": "knit 니트 스웨터", "color": "네이비", "price": 59000, "sizes": ["S", "M", "L"] },
+    { "id": "nv-pant-blk", "name": "와이드 카고 팬츠", "brand": "NOVA DEPT.", "type": "pants", "style": "cargo 카고 와이드", "color": "블랙", "price": 79000, "sizes": ["S", "M", "L", "XL"] },
+    { "id": "nv-jean-ind", "name": "스트레이트 데님", "brand": "NOVA DEPT.", "type": "pants", "style": "denim 데님 청바지 스트레이트", "color": "인디고", "price": 69000, "sizes": ["28", "30", "32", "34"] },
+    { "id": "nv-snk-wht", "name": "로우탑 스니커즈", "brand": "NOVA DEPT.", "type": "shoes", "style": "sneakers 스니커즈 운동화", "color": "화이트", "price": 99000, "sizes": ["250", "260", "270", "280"] },
+    { "id": "nv-cap-blk", "name": "볼캡", "brand": "NOVA DEPT.", "type": "cap", "style": "cap 모자 볼캡", "color": "블랙", "price": 29000, "sizes": ["FREE"] },
+    { "id": "nv-bag-blk", "name": "미니 크로스백", "brand": "NOVA DEPT.", "type": "bag", "style": "bag 가방 크로스백", "color": "블랙", "price": 49000, "sizes": ["FREE"] }
+  ]
+}
