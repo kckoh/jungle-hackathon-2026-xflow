@@ -1,7 +1,8 @@
-// 프로덕션 서버: dist/ 정적 파일 + /api/* 동시 서빙 (Railway / Docker 배포용)
+// 프로덕션 서버: dist/ 정적 파일(gzip/brotli 압축) + /api/* 동시 서빙 (Railway / Docker 배포용)
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { createApiHandler } from './api.js';
 import { DIST_DIR, getConfig, loadDotEnv } from './config.js';
 
@@ -26,13 +27,32 @@ const MIME = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.glb', '.gltf', '.wasm', '.md']);
+
 function serveFile(req, res, filePath, cacheControl) {
   const stat = fs.statSync(filePath);
   const ext = path.extname(filePath).toLowerCase();
   res.statusCode = 200;
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
-  res.setHeader('Content-Length', stat.size);
   res.setHeader('Cache-Control', cacheControl);
+
+  const ae = String(req.headers['accept-encoding'] || '');
+  const canCompress = stat.size >= 1024 && COMPRESSIBLE.has(ext);
+  const encoding = canCompress && /\bbr\b/.test(ae) ? 'br' : canCompress && /\bgzip\b/.test(ae) ? 'gzip' : null;
+
+  if (encoding) {
+    res.setHeader('Content-Encoding', encoding);
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (req.method === 'HEAD') return res.end();
+    const stream = fs.createReadStream(filePath);
+    const compressor = encoding === 'br'
+      ? zlib.createBrotliCompress({ params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+      : zlib.createGzip({ level: 6 });
+    stream.pipe(compressor).pipe(res);
+    return;
+  }
+
+  res.setHeader('Content-Length', stat.size);
   if (req.method === 'HEAD') return res.end();
   fs.createReadStream(filePath).pipe(res);
 }

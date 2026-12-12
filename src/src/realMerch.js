@@ -6,10 +6,6 @@ import { metal } from './materials.js';
 const texLoader = new THREE.TextureLoader();
 export const proxied = (url) => (url.startsWith('/') ? url : '/api/img?url=' + encodeURIComponent(url));
 
-function loadImage(src) {
-  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-}
-
 // 상품 사진에서 대표 색 추출 (흰 배경 제외) → 3D 아바타 리컬러용
 function dominantColor(img) {
   const c = document.createElement('canvas'); c.width = c.height = 48;
@@ -96,9 +92,9 @@ export async function loadRealMerch({ scene, slots, interactables, demoObjects, 
     if (!list || idx >= list.length) return;
     try {
       const src = proxied(p.image);
-      const [tex, img] = await Promise.all([texLoader.loadAsync(src), loadImage(src)]);
+      const tex = await texLoader.loadAsync(src);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-      p.color = dominantColor(img);
+      p.color = dominantColor(tex.image);
       p.colorName = '';
       registerProduct(p);
       const kind = p.slot === 'rail' ? 'hang' : 'stand';

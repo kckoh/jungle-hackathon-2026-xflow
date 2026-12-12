@@ -16,6 +16,9 @@ const SIZES = { top: ['S', 'M', 'L', 'XL'], pants: ['30', '32', '34', '36'], sho
 const REGION = { top: 'top (upper-body garment)', pants: 'pants (lower-body garment)', shoes: 'shoes', cap: 'cap (hat)', bag: 'bag' };
 
 const naverCache = new Map();
+const imgProxyCache = new Map(); // url -> { buf, ct, t }
+const IMG_CACHE_MAX = 80;
+const IMG_CACHE_TTL = 30 * 60 * 1000;
 const stripTags = (s) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const localImgName = (url) => { const m = /^\/api\/local-img\/([\w.-]+)$/.exec(url || ''); return m ? m[1] : null; };
 const extFromType = (t) => (t.includes('png') ? 'png' : t.includes('webp') ? 'webp' : 'jpg');
@@ -129,13 +132,25 @@ async function handleProducts(res, env, cfg, storage) {
 async function handleImageProxy(res, targetParam) {
   const target = new URL(targetParam);
   if (target.protocol !== 'https:' || !IMG_HOSTS.test(target.hostname)) return sendJson(res, 400, { error: 'host not allowed' });
+  const key = target.toString();
+  const hit = imgProxyCache.get(key);
+  if (hit && Date.now() - hit.t < IMG_CACHE_TTL) {
+    res.setHeader('Content-Type', hit.ct);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(hit.buf);
+  }
   const r = await fetch(target, { redirect: 'error' });
   if (!r.ok) return sendJson(res, r.status, { error: 'image fetch failed' });
   const ct = r.headers.get('content-type') || 'image/jpeg';
   if (!/^image\//.test(ct)) return sendJson(res, 415, { error: 'not an image' });
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length <= 2 * 1024 * 1024) {
+    if (imgProxyCache.size >= IMG_CACHE_MAX) imgProxyCache.delete(imgProxyCache.keys().next().value);
+    imgProxyCache.set(key, { buf, ct, t: Date.now() });
+  }
   res.setHeader('Content-Type', ct);
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  return res.end(Buffer.from(await r.arrayBuffer()));
+  return res.end(buf);
 }
 
 async function handleLocalImage(res, pathname, storage) {
