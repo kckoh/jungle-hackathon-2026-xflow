@@ -45,7 +45,7 @@ API 에 인증이 없어서 기본은 내 컴퓨터에서만 열려요. 빌드 �
 - `src/photoGarment.js`, `src/cutout.worker.js` 상품 사진에서 옷을 오려 입체 옷과 아바타 텍스처로 변환 (결과는 IndexedDB 에 보관)
 - `src/importer.js` 옷 가져오기 창, `src/priceTags.js` 매장 가격표
 - `src/geomUtil.js` 메쉬 자르기, 인스턴싱, 노이즈, `src/materials.js` 금속 패널·발광 천장·벽돌·천 재질
-- `src/fitting.js` AI 실사 피팅, `src/manage.js` 상품 관리, `src/order.js` 쇼핑몰 주문 연결, `src/realMerch.js` 실제 상품 사진 진열
+- `src/fitting.js` AI 실사 피팅, `src/tryonCache.js` 피팅 결과 보관(브라우저), `src/manage.js` 상품 관리, `src/order.js` 쇼핑몰 주문 연결, `src/realMerch.js` 실제 상품 사진 진열
 - `server/api.js` 상품/이미지/AI 피팅 API (`dev`, `preview`, `start` 공통), `server/import.js` 상품 링크 읽기와 주소 안전 검사
 - `server/prod.js` 배포용 서버, `server/storage.js` 상품·사진 저장소(로컬 `data/` 또는 S3), `server/config.js` 환경변수
 

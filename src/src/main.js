@@ -303,17 +303,12 @@ function renderCart() {
     const x = el('button', 'rm', '삭제'); x.onclick = () => { cart.splice(cart.indexOf(c), 1); renderCart(); }; r.append(x); return r;
   }) : [el('p', 'empty', '아직 담은 상품이 없어요.')]));
 }
-<<<<<<< Updated upstream
-$('cartBtn').addEventListener('click', () => { $('cart').classList.remove('hidden'); renderCart(); }); $('cartClose').addEventListener('click', () => $('cart').classList.add('hidden')); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) $('cart').classList.add('hidden'); });
+$('cartBtn').addEventListener('click', () => { unlockPointer(); $('cart').classList.remove('hidden'); renderCart(); updateHelp(); }); $('cartClose').addEventListener('click', () => { $('cart').classList.add('hidden'); updateHelp(); }); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) { $('cart').classList.add('hidden'); updateHelp(); } });
 $('checkout').addEventListener('click', () => {
   const rows = cart.filter((c) => productById[c.id]).map((c) => ({ ...c, p: productById[c.id] })); if (!rows.length) return;
   const nodes = startOrder(rows, { onBack: renderCart, onDone: () => { rows.forEach((x) => { const k = cart.findIndex((c) => c.id === x.id && c.size === x.size); if (k >= 0) cart.splice(k, 1); }); renderCart(); } });
   $('cartList').replaceChildren(...nodes); $('cartList').scrollTop = 0; $('checkout').classList.add('hidden');
 });
-=======
-$('cartBtn').addEventListener('click', () => { unlockPointer(); $('cart').classList.remove('hidden'); renderCart(); updateHelp(); }); $('cartClose').addEventListener('click', () => { $('cart').classList.add('hidden'); updateHelp(); }); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) { $('cart').classList.add('hidden'); updateHelp(); } });
-$('checkout').addEventListener('click', () => { const sum = $('cartTotal').textContent; cart.length = 0; renderCart(); $('cartList').replaceChildren(el('p', 'empty', `데모 주문이 끝났어요 (${sum}). 실제로 결제되거나 배송되지는 않아요.`)); });
->>>>>>> Stashed changes
 
 // ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;
