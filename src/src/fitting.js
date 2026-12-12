@@ -1,0 +1,126 @@
+import * as THREE from 'three';
+import { priceText, buildDisplay } from './products.js';
+
+// ── 피팅룸: 내 전신 사진 + 상품 사진 → AI 실사 합성 ─────────────────────
+const $ = (id) => document.getElementById(id);
+let personImage = null; // dataURL
+try { personImage = localStorage.getItem('nova.person') || null; } catch { /* 저장 불가 */ }
+// 기본 피팅 사진 (data/images/default-person.jpg 가 있으면 사용)
+async function loadDefaultPerson() {
+  if (personImage) return;
+  try {
+    const r = await fetch('/api/local-img/default-person.jpg'); if (!r.ok) return;
+    const b = await r.blob();
+    personImage = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(b); });
+  } catch { /* 없음 */ }
+}
+
+// 큰 사진은 긴 변 1280px JPEG 로 줄여서 전송
+async function downscale(file, max = 1280) {
+  // 아이폰 HEIC 사진은 크롬에서 바로 못 읽어서 JPEG 로 변환
+  if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+    const { default: heic2any } = await import('heic2any');
+    const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+    file = Array.isArray(out) ? out[0] : out;
+  }
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      res(c.toDataURL('image/jpeg', 0.9));
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// 데모(3D) 상품은 사진이 없으므로 3D 모델을 흰 배경에 렌더링해서 상품 사진으로 사용
+function snapshotProduct(renderer, p) {
+  const size = 768;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xffffff);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2.2));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.5); dl.position.set(1, 2, 3); scene.add(dl);
+  const obj = buildDisplay(p); scene.add(obj);
+  const box = new THREE.Box3().setFromObject(obj); const c = box.getCenter(new THREE.Vector3()); const s = box.getSize(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+  const dist = Math.max(s.x, s.y) / (2 * Math.tan(THREE.MathUtils.degToRad(15))) * 1.25;
+  cam.position.set(c.x, c.y, c.z + dist); cam.lookAt(c);
+  const rt = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.SRGBColorSpace });
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(prev);
+  const px = new Uint8Array(size * size * 4); renderer.readRenderTargetPixels(rt, 0, 0, size, size, px);
+  rt.dispose();
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const g = cv.getContext('2d'); const id = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) id.data.set(px.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4); // 상하 반전
+  g.putImageData(id, 0, 0);
+  return cv.toDataURL('image/png');
+}
+
+export function createFittingRoom({ renderer, proxied, onOpen, onClose }) {
+  let product = null, garmentDataUrl = null, busy = false;
+  const showPerson = () => {
+    $('fitPerson').innerHTML = personImage ? `<img src="${personImage}" alt="내 사진">` : '<span>전신 사진을 올려주세요<br><small>정면, 몸 전체가 나오게</small></span>';
+  };
+  $('fitPerson').addEventListener('click', () => $('fitFile').click());
+  $('fitFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $('fitPerson').innerHTML = '<div class="spinner"></div>';
+    try { personImage = await downscale(f); } catch (err) { $('fitPerson').textContent = '사진을 읽지 못했어요: ' + (err.message || err); return; }
+    try { localStorage.setItem('nova.person', personImage); } catch { /* 용량 초과 시 메모리에만 */ }
+    showPerson();
+  });
+  $('fitClose').addEventListener('click', close);
+  $('fitBuy').addEventListener('click', () => { if (product?.link) window.open(product.link, '_blank', 'noopener'); });
+  $('fitGo').addEventListener('click', generate);
+
+  async function open(p) {
+    product = p;
+    await loadDefaultPerson();
+    garmentDataUrl = p.image ? null : snapshotProduct(renderer, p);
+    $('fitProdImg').src = p.image ? proxied(p.image) : garmentDataUrl;
+    $('fitProdName').textContent = p.name + (p.colorName ? ` · ${p.colorName}` : '');
+    $('fitProdPrice').textContent = priceText(p);
+    $('fitProdMall').textContent = p.mallName ? `${p.mallName}에서 판매 중` : 'NOVA DEPT. 데모 상품';
+    // 모델 착용 사진은 크게, 나머지 사진은 썸네일(클릭하면 큰 칸에 표시)
+    const models = p.modelImages || [];
+    $('fitModelBox').classList.toggle('hidden', !models.length);
+    if (models.length) $('fitModelImg').src = proxied(models[0]);
+    const strip = $('fitGallery'); strip.replaceChildren();
+    for (const u of [...models, ...(p.gallery || []).filter((x) => !models.includes(x))].slice(0, 8)) {
+      const im = document.createElement('img'); im.src = proxied(u);
+      im.onclick = () => { $(models.includes(u) ? 'fitModelImg' : 'fitProdImg').src = proxied(u); };
+      strip.append(im);
+    }
+    $('fitBuy').disabled = !p.link;
+    $('fitResult').innerHTML = '<span>여기에 입어본 모습이 나와요</span>';
+    showPerson();
+    $('fitting').classList.remove('hidden');
+    onOpen?.();
+  }
+  function close() { $('fitting').classList.add('hidden'); onClose?.(); }
+
+  async function generate() {
+    if (busy) return;
+    if (!personImage) { $('fitResult').innerHTML = '<span>먼저 왼쪽에 전신 사진을 올려주세요</span>'; return; }
+    busy = true; $('fitGo').disabled = true; $('fitGo').textContent = '생성 중… (보통 수십 초)';
+    $('fitResult').innerHTML = '<div class="spinner"></div>';
+    try {
+      const r = await fetch('/api/tryon', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personImage, garmentUrl: product.image || undefined, garmentImage: garmentDataUrl || undefined, type: product.type, productName: product.name }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      $('fitResult').innerHTML = `<img src="${j.image}" alt="피팅 결과"><a class="dl" href="${j.image}" download="nova-tryon.png">저장</a>`;
+    } catch (e) {
+      const sp = document.createElement('span'); sp.className = 'err'; sp.textContent = '생성 실패: ' + String(e.message || e);
+      $('fitResult').replaceChildren(sp);
+    } finally {
+      busy = false; $('fitGo').disabled = false; $('fitGo').textContent = '실사 피팅 생성';
+    }
+  }
+  return { open, close, get isOpen() { return !$('fitting').classList.contains('hidden'); } };
+}
