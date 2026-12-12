@@ -1,0 +1,7 @@
+logs/
+.ralph*.lock/
+.env
+.DS_Store
+.claude/
+.omc/
+.serena/

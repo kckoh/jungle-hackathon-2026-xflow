@@ -1,0 +1,3 @@
+# Ralph Loop progress log for track-1 (append-only — never delete lines)
+# Format: TASK <n> DONE — <one-line summary>
+#         TASK <n> BLOCKED — <short reason>
