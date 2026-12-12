@@ -57,12 +57,16 @@ const stage = new THREE.Scene(); stage.environment = studioEnv; stage.environmen
 const stageCam = new THREE.PerspectiveCamera(28, 1, 0.01, 20), turn = new THREE.Group(); stage.add(turn);
 const veil = new THREE.Scene(), veilCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), veilMat = new THREE.MeshBasicMaterial({ color: 0xf1f4f7, transparent: true, opacity: 0, depthTest: false, toneMapped: false }); veil.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veilMat));
 
-const panelW = () => (innerWidth > 820 ? 392 : 0), panelH = () => (innerWidth > 820 ? 0 : innerHeight * .56);
+const isFittingOpen = () => !$('fitting').classList.contains('hidden');
+const targetPanelW = () => (innerWidth <= 820 ? 0 : isFittingOpen() ? ($('fitting').firstElementChild.offsetWidth || Math.min(780, Math.max(500, innerWidth * .56))) : 392);
+let curPanelW = innerWidth > 820 ? 392 : 0;
+const panelW = () => curPanelW, panelH = () => (innerWidth > 820 ? 0 : innerHeight * .56);
 function resize() {
+  curPanelW = targetPanelW();
   renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight); composer.setPixelRatio(pixelRatio); composer.setSize(innerWidth, innerHeight);
   camera.aspect = stageCam.aspect = innerWidth / innerHeight; applyOffset();
 }
-let modelOn = false; const modelW = () => (modelOn && innerWidth > 1000 ? Math.min((innerWidth - panelW()) * .5, innerHeight * .8) : 0); // 상품 화면 왼쪽에 세우는 모델 사진의 폭
+let modelOn = false; const modelW = () => (modelOn && !isFittingOpen() && innerWidth > 1000 ? Math.min((innerWidth - panelW()) * .5, innerHeight * .8) : 0); // 상품 화면 왼쪽에 세우는 모델 사진의 폭
 let offset = 0, lift = 0; // 0~1: 패널이 가리는 만큼 화면 중심을 옮기는 정도
 function applyOffset() { for (const c of [camera, stageCam]) { const k = c === stageCam ? 1 : offset; if (k > .001) c.setViewOffset(innerWidth, innerHeight, panelW() / 2 * k - (c === stageCam ? modelW() / 2 : 0), panelH() / 2 * k + (c === camera ? lift : 0), innerWidth, innerHeight); else c.clearViewOffset(); c.updateProjectionMatrix(); } }
 addEventListener('resize', () => { resize(); if (state.product) holdProduct(state.product); }); resize();
@@ -86,12 +90,13 @@ const cart = store.get('nova.cart', []).filter((c) => c && c.id && c.size && c.q
 window.__store = { state, stocked: false, camera, shop, get player() { return player; }, setMode, productById, renderer, look };
 
 function setMode(m) {
-  const prev = state.mode; state.mode = m; document.body.dataset.mode = m; state.keys = {}; state.goal = null; hover = null; setHot(null);
+  const prev = state.mode; state.mode = m; document.body.dataset.mode = m; state.keys = {}; state.goal = null; setHot(null);
+  if (m !== 'walk') unlockPointer();
   if (m === 'fit') { if (prev !== 'fit') state.back = { pos: player.root.position.clone(), yaw: state.yaw }; player.root.position.copy(shop.fittingSpot); player.root.rotation.y = 0; Object.assign(state.orbit, { yaw: .18, pitch: .02, dist: 1 }); renderFit(); }
   else if (prev === 'fit') { if (state.back) { player.root.position.copy(state.back.pos); state.yaw = state.back.yaw; state.back = null; } player.root.rotation.y = state.yaw + Math.PI; }
   if (m === 'create') { player.root.position.copy(shop.entrance).setZ(6.2); player.root.rotation.y = 0; Object.assign(state.orbit, { yaw: .22, pitch: .02, dist: 1 }); }
   if (m !== 'inspect') inspectClose();
-  setLayers();
+  setLayers(); updateHelp();
 }
 function setLayers() { const show = state.mode !== 'walk' && state.mode !== 'inspect' || state.third; if (show) camera.layers.enable(AVATAR_LAYER); else camera.layers.disable(AVATAR_LAYER); }
 
@@ -120,7 +125,7 @@ $('build').addEventListener('input', (e) => { me.build = +e.target.value; player
 let tab = 'body';
 document.querySelectorAll('#create [data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; $('create').dataset.tab = tab; document.querySelectorAll('#create [data-tab]').forEach((x) => x.classList.toggle('on', x === b)); document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab)); }));
 for (const [k, [n, c]] of Object.entries(SKIN)) { const b = el('button'); b.dataset.s = k; b.title = n; b.setAttribute('aria-label', n); b.style.background = `rgb(${c})`; b.onclick = () => { me.skin = k; look.skin = c; player?.setLook(look); syncCreate(); }; $('skin').append(b); }
-$('enter').addEventListener('click', () => { if (!player) return; setMode('walk'); player.root.position.copy(shop.entrance); state.yaw = 0; state.pitch = -.06; $('help').classList.add('on'); setTimeout(() => $('help').classList.remove('on'), 9000); });
+$('enter').addEventListener('click', () => { if (!player) return; setMode('walk'); player.root.position.copy(shop.entrance); state.yaw = 0; state.pitch = -.06; lockPointer(); });
 $('home').addEventListener('click', () => setMode('create'));
 
 // ── 상품 찾기: 진열품마다 상자 하나로 빠르게 판정 ─────────────────────────────
@@ -135,57 +140,86 @@ function pick(x, y) {
 function setHot(o) {
   if (state.hot === o) return; if (state.hot) { setHighlight(state.hot, false); } state.hot = o;
   if (o) { setHighlight(o, true); const p = productById[o.userData.productId]; $('tipName').textContent = p.name; $('tipPrice').textContent = p.priceLabel || won(p.price); }
-  $('tip').classList.toggle('on', !!o); canvas.classList.toggle('point', !!o);
+  $('tip').classList.toggle('on', !!o); $('crosshair').classList.toggle('hot', !!o); canvas.classList.toggle('point', !!o);
 }
 
-// ── 입력 ─────────────────────────────
-let down = null, hover = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', (e) => {
-  if (!down) {
-    if (state.mode !== 'walk' || e.pointerType !== 'mouse' || overlayOpen()) { hover = null; return; }
-    if (hover) {
-      const dx = e.clientX - hover.x, dy = e.clientY - hover.y;
-      state.yaw -= dx * .0042;
-      state.pitch = THREE.MathUtils.clamp(state.pitch - dy * .0035, -1.1, .9);
-    }
-    hover = { x: e.clientX, y: e.clientY };
-    setHot(pick(e.clientX, e.clientY)); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px';
+// ── 입력 (FPS 포인터 락 + 중앙 조준점) ─────────────────────────────
+const isLocked = () => document.pointerLockElement === canvas;
+function lockPointer() {
+  if (state.mode !== 'walk' || overlayOpen() || isLocked()) return;
+  try { const p = canvas.requestPointerLock?.(); if (p?.catch) p.catch(() => {}); } catch { /* 미지원 환경 */ }
+}
+function unlockPointer() {
+  if (document.pointerLockElement) try { document.exitPointerLock(); } catch { /* 무시 */ }
+}
+let helpTimer;
+function updateHelp() {
+  clearTimeout(helpTimer);
+  const h = $('help');
+  if (state.mode !== 'walk' || overlayOpen()) { h.classList.remove('on'); return; }
+  if (isLocked()) {
+    h.innerHTML = '마우스로 둘러보기 · 클릭으로 상품 보기 · ESC 커서 해제 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
+    h.classList.add('on');
+    helpTimer = setTimeout(() => h.classList.remove('on'), 5000);
+  } else {
+    h.innerHTML = '화면을 클릭하면 시점 조작 시작 · 상품 클릭 가능 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
+    h.classList.add('on');
+  }
+}
+document.addEventListener('pointerlockchange', () => {
+  const locked = isLocked();
+  document.body.classList.toggle('locked', locked);
+  down = null; canvas.classList.remove('drag');
+  if (locked) { $('tip').style.left = ''; $('tip').style.top = ''; setHot(pick(innerWidth / 2, innerHeight / 2)); }
+  else setHot(null);
+  updateHelp();
+});
+document.addEventListener('mousemove', (e) => {
+  if (!isLocked() || state.mode !== 'walk' || overlayOpen()) return;
+  if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
+  state.yaw -= e.movementX * .0022;
+  state.pitch = THREE.MathUtils.clamp(state.pitch - e.movementY * .0020, -1.1, .9);
+});
+let down = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (isLocked()) {
+    if (e.button !== 0 || state.mode !== 'walk' || overlayOpen()) return;
+    const o = pick(innerWidth / 2, innerHeight / 2); if (o) return openProduct(productById[o.userData.productId]);
+    if (ray.ray.intersectPlane(floor, hitP) && Math.abs(hitP.x) < W / 2 && Math.abs(hitP.z) < D / 2) { state.goal = hitP.clone(); state.goalT = 0; marker.position.set(hitP.x, .02, hitP.z); marker.material.opacity = .85; }
     return;
   }
+  down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (isLocked()) return;
+  if (!down) { if (state.mode === 'walk' && e.pointerType === 'mouse' && !overlayOpen()) { setHot(pick(e.clientX, e.clientY)); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px'; } return; }
   const dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
-  if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY };
   if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return; down.moved = true; canvas.classList.add('drag');
-  if (state.mode === 'walk') {
-    setHot(null);
-    const s = e.pointerType === 'mouse' ? -1 : 1;
-    state.yaw += s * dx * .0042;
-    state.pitch = THREE.MathUtils.clamp(state.pitch + s * dy * .0035, -1.1, .9);
-  }
+  if (state.mode === 'walk') { setHot(null); state.yaw += dx * .0042; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * .0035, -1.1, .9); }
   else if (state.mode === 'inspect') { turn.userData.vy = dx * .009; turn.rotation.y += dx * .009; turn.rotation.x = THREE.MathUtils.clamp(turn.rotation.x + dy * .006, -.7, .9); }
   else { state.orbit.yaw -= dx * .007; state.orbit.pitch = THREE.MathUtils.clamp(state.orbit.pitch + dy * .003, -.12, .5); }
 });
 canvas.addEventListener('pointerup', (e) => {
-  const d = down; down = null; canvas.classList.remove('drag'); if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY }; if (!d || d.moved || state.mode !== 'walk') return;
+  const d = down; down = null; canvas.classList.remove('drag'); if (!d || d.moved || state.mode !== 'walk' || overlayOpen()) return;
   const o = pick(e.clientX, e.clientY); if (o) return openProduct(productById[o.userData.productId]);
+  if (e.pointerType === 'mouse') { lockPointer(); return; }
   if (ray.ray.intersectPlane(floor, hitP) && Math.abs(hitP.x) < W / 2 && Math.abs(hitP.z) < D / 2) { state.goal = hitP.clone(); state.goalT = 0; marker.position.set(hitP.x, .02, hitP.z); marker.material.opacity = .85; }
 });
-canvas.addEventListener('pointerleave', () => { hover = null; });
-canvas.addEventListener('pointercancel', () => { down = null; hover = null; });
+canvas.addEventListener('pointercancel', () => { down = null; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); const o = state.orbit; o.dist = THREE.MathUtils.clamp(o.dist * Math.exp(e.deltaY * .001), state.mode === 'inspect' ? .4 : .38, 1.35); }, { passive: false });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
-  if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) return $('cart').classList.add('hidden'); if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(); }
+  if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) { $('cart').classList.add('hidden'); updateHelp(); return; } if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(false); }
   if (state.mode !== 'walk' || overlayOpen()) return; state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); } if (e.code === 'KeyV') toggleView();
 });
-addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; hover = null; });
+addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; });
 const overlayOpen = () => ['cart', 'fitting', 'manage'].some((i) => !$(i).classList.contains('hidden'));
 const marker = new THREE.Mesh(new THREE.RingGeometry(.15, .18, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); marker.rotation.x = -Math.PI / 2; scene.add(marker);
 function toggleView() { state.third = !state.third; $('viewBtn').textContent = state.third ? '1인칭 보기' : '3인칭 보기'; setLayers(); }
 $('viewBtn').addEventListener('click', toggleView); $('mirrorBtn').addEventListener('click', () => { setMode('fit'); });
-document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closePanel()));
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => closePanel(true)));
 let returnTo = 'walk';
-function closePanel() { setMode(state.mode === 'inspect' ? returnTo : 'walk'); }
+function closePanel(relock = false) { const next = state.mode === 'inspect' ? returnTo : 'walk'; setMode(next); if (relock && next === 'walk') lockPointer(); }
 
 // ── 상품 상세: 집어서 돌려보기 ─────────────────────────────
 const DESC = {
@@ -269,12 +303,17 @@ function renderCart() {
     const x = el('button', 'rm', '삭제'); x.onclick = () => { cart.splice(cart.indexOf(c), 1); renderCart(); }; r.append(x); return r;
   }) : [el('p', 'empty', '아직 담은 상품이 없어요.')]));
 }
+<<<<<<< Updated upstream
 $('cartBtn').addEventListener('click', () => { $('cart').classList.remove('hidden'); renderCart(); }); $('cartClose').addEventListener('click', () => $('cart').classList.add('hidden')); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) $('cart').classList.add('hidden'); });
 $('checkout').addEventListener('click', () => {
   const rows = cart.filter((c) => productById[c.id]).map((c) => ({ ...c, p: productById[c.id] })); if (!rows.length) return;
   const nodes = startOrder(rows, { onBack: renderCart, onDone: () => { rows.forEach((x) => { const k = cart.findIndex((c) => c.id === x.id && c.size === x.size); if (k >= 0) cart.splice(k, 1); }); renderCart(); } });
   $('cartList').replaceChildren(...nodes); $('cartList').scrollTop = 0; $('checkout').classList.add('hidden');
 });
+=======
+$('cartBtn').addEventListener('click', () => { unlockPointer(); $('cart').classList.remove('hidden'); renderCart(); updateHelp(); }); $('cartClose').addEventListener('click', () => { $('cart').classList.add('hidden'); updateHelp(); }); $('cart').addEventListener('click', (e) => { if (e.target === $('cart')) { $('cart').classList.add('hidden'); updateHelp(); } });
+$('checkout').addEventListener('click', () => { const sum = $('cartTotal').textContent; cart.length = 0; renderCart(); $('cartList').replaceChildren(el('p', 'empty', `데모 주문이 끝났어요 (${sum}). 실제로 결제되거나 배송되지는 않아요.`)); });
+>>>>>>> Stashed changes
 
 // ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;
@@ -287,7 +326,11 @@ async function importClothes() {
   } }); importer.open(); } catch (e) { console.error(e); toast('옷 가져오기를 열지 못했어요'); }
 }
 
-const fitting = createFittingRoom({ renderer, proxied, env: studioEnv }); initManage();
+const fitting = createFittingRoom({
+  renderer, proxied, env: studioEnv,
+  onOpen() { unlockPointer(); document.body.classList.add('fitting-open'); updateHelp(); },
+  onClose() { document.body.classList.remove('fitting-open'); updateHelp(); },
+}); initManage();
 
 // ── 이동 / 카메라 ─────────────────────────────
 const RADIUS = .3;
@@ -317,7 +360,7 @@ function updateCamera(dt) {
   if (state.camOverride) { camera.position.set(...state.camOverride.pos); camera.lookAt(...state.camOverride.target); return; }
   const m = state.mode, pos = player.root.position, eye = player.eyeHeight, o = state.orbit; let f = 58, off = 0;
   if (m === 'create' || m === 'fit') {
-    const h = player.heightCm / 100, close = m === 'create' && tab === 'face' ? 1 : THREE.MathUtils.clamp((1 - o.dist) / .62, 0, 1), dist = THREE.MathUtils.lerp(m === 'fit' ? 4.9 : 4.3, 1.25, close); f = 32; off = 1;
+    const h = player.heightCm / 100, close = m === 'create' && tab === 'face' ? 1 : THREE.MathUtils.clamp((1 - o.dist) / .62, 0, 1), dist = THREE.MathUtils.lerp(m === 'fit' ? (isFittingOpen() ? 4.4 : 4.9) : 4.3, 1.25, close); f = 32; off = 1;
     aim.set(pos.x, pos.y + THREE.MathUtils.lerp(h * (m === 'fit' ? .5 : .52), h * .915, close), pos.z); camGoal.set(aim.x + Math.sin(o.yaw) * Math.cos(o.pitch) * dist, aim.y + Math.sin(o.pitch) * dist + .05, aim.z + Math.cos(o.yaw) * Math.cos(o.pitch) * dist);
   } else if (!state.third) { const bob = state.speed > .2 ? Math.sin(player.walkPhase * 2) * .012 : 0; camGoal.set(pos.x, eye + bob, pos.z); aim.set(pos.x - Math.sin(state.yaw) * Math.cos(state.pitch), eye + bob + Math.sin(state.pitch), pos.z - Math.cos(state.yaw) * Math.cos(state.pitch)); }
   else { const dist = 2.7, cp = Math.cos(state.pitch), rx = Math.cos(state.yaw) * .4, rz = -Math.sin(state.yaw) * .4; aim.set(pos.x + rx, eye - .18, pos.z + rz); camGoal.set(aim.x + Math.sin(state.yaw) * cp * dist, aim.y - Math.sin(state.pitch) * dist + .1, aim.z + Math.cos(state.yaw) * cp * dist); }
@@ -325,7 +368,7 @@ function updateCamera(dt) {
   // 화면이 바뀔 때는 부드럽게 날아가고, 1인칭으로 걸을 때는 바로 따라붙음
   if (lastMode !== m + state.third) { glide = 1; lastMode = m + state.third; } glide = Math.max(0, glide - dt * 1.5);
   const a = snap ? 1 : m === 'walk' || m === 'inspect' ? (state.third ? 1 - Math.exp(-dt * 12) : glide > 0 ? 1 - Math.exp(-dt * (5 + (1 - glide) * 30)) : 1) : 1 - Math.exp(-dt * 6);
-  camera.position.lerp(camGoal, a); aimNow.lerp(aim, a); camera.lookAt(aimNow); fov += (f - fov) * (snap ? 1 : 1 - Math.exp(-dt * 6)); offset += (off - offset) * (snap ? 1 : 1 - Math.exp(-dt * 6)); lift += ((m === 'fit' && innerWidth > 820 ? 78 : 0) - lift) * (1 - Math.exp(-dt * 6)); fill.intensity += ((off ? 2.6 : 0) - fill.intensity) * Math.min(1, dt * 5); fill.position.copy(aim).lerp(camera.position, .5); fill.position.x += .9; fill.position.y += .6; camera.fov = fov; applyOffset(); snap = false;
+  camera.position.lerp(camGoal, a); aimNow.lerp(aim, a); camera.lookAt(aimNow); fov += (f - fov) * (snap ? 1 : 1 - Math.exp(-dt * 6)); offset += (off - offset) * (snap ? 1 : 1 - Math.exp(-dt * 6)); curPanelW += (targetPanelW() - curPanelW) * (snap ? 1 : 1 - Math.exp(-dt * 8)); lift += ((m === 'fit' && !isFittingOpen() && innerWidth > 820 ? 78 : 0) - lift) * (1 - Math.exp(-dt * 6)); fill.intensity += ((off ? 2.6 : 0) - fill.intensity) * Math.min(1, dt * 5); fill.position.copy(aim).lerp(camera.position, .5); fill.position.x += .9; fill.position.y += .6; camera.fov = fov; applyOffset(); snap = false;
 }
 let glide = 0;
 
@@ -335,6 +378,7 @@ function loop(t) {
   requestAnimationFrame(loop); clock.update(t); const raw = clock.getDelta(), dt = Math.min(raw, .05);
   if (!player) return;
   updatePlayer(dt); updateCamera(dt); shop.tick(clock.getElapsed(), state.mode !== 'create');
+  if (state.mode === 'walk' && isLocked() && !overlayOpen() && frameNo % 2 === 0) setHot(pick(innerWidth / 2, innerHeight / 2));
   // 바라보는 상품 강조: 살짝 들림
   for (const o of lifted) { const to = o.userData.hot ? 1 : 0; o.userData.lift = (o.userData.lift || 0) + (to - (o.userData.lift || 0)) * Math.min(1, dt * 12); const l = o.userData.lift; o.position.copy(o.userData.home); o.position.x += (o.userData.home.x > 5 ? -.07 : o.userData.home.x < -5 ? .06 : 0) * l; o.position.y += (Math.abs(o.userData.home.x) < 5 ? .03 : 0) * l; if (o.userData.inst) shop.displays.sync(o); if (!to && l < .01) { lifted.delete(o); } }
   if (state.hot) lifted.add(state.hot);
