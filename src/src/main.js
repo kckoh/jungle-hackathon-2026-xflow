@@ -86,7 +86,7 @@ const cart = store.get('nova.cart', []).filter((c) => c && c.id && c.size && c.q
 window.__store = { state, stocked: false, camera, shop, get player() { return player; }, setMode, productById, renderer, look };
 
 function setMode(m) {
-  const prev = state.mode; state.mode = m; document.body.dataset.mode = m; state.keys = {}; state.goal = null; setHot(null);
+  const prev = state.mode; state.mode = m; document.body.dataset.mode = m; state.keys = {}; state.goal = null; hover = null; setHot(null);
   if (m === 'fit') { if (prev !== 'fit') state.back = { pos: player.root.position.clone(), yaw: state.yaw }; player.root.position.copy(shop.fittingSpot); player.root.rotation.y = 0; Object.assign(state.orbit, { yaw: .18, pitch: .02, dist: 1 }); renderFit(); }
   else if (prev === 'fit') { if (state.back) { player.root.position.copy(state.back.pos); state.yaw = state.back.yaw; state.back = null; } player.root.rotation.y = state.yaw + Math.PI; }
   if (m === 'create') { player.root.position.copy(shop.entrance).setZ(6.2); player.root.rotation.y = 0; Object.assign(state.orbit, { yaw: .22, pitch: .02, dist: 1 }); }
@@ -139,29 +139,46 @@ function setHot(o) {
 }
 
 // ── 입력 ─────────────────────────────
-let down = null;
-canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); });
+let down = null, hover = null;
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', (e) => {
-  if (!down) { if (state.mode === 'walk' && e.pointerType === 'mouse') { setHot(pick(e.clientX, e.clientY)); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px'; } return; }
+  if (!down) {
+    if (state.mode !== 'walk' || e.pointerType !== 'mouse' || overlayOpen()) { hover = null; return; }
+    if (hover) {
+      const dx = e.clientX - hover.x, dy = e.clientY - hover.y;
+      state.yaw -= dx * .0042;
+      state.pitch = THREE.MathUtils.clamp(state.pitch - dy * .0035, -1.1, .9);
+    }
+    hover = { x: e.clientX, y: e.clientY };
+    setHot(pick(e.clientX, e.clientY)); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px';
+    return;
+  }
   const dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
+  if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY };
   if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return; down.moved = true; canvas.classList.add('drag');
-  if (state.mode === 'walk') { setHot(null); state.yaw += dx * .0042; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * .0035, -1.1, .9); }
+  if (state.mode === 'walk') {
+    setHot(null);
+    const s = e.pointerType === 'mouse' ? -1 : 1;
+    state.yaw += s * dx * .0042;
+    state.pitch = THREE.MathUtils.clamp(state.pitch + s * dy * .0035, -1.1, .9);
+  }
   else if (state.mode === 'inspect') { turn.userData.vy = dx * .009; turn.rotation.y += dx * .009; turn.rotation.x = THREE.MathUtils.clamp(turn.rotation.x + dy * .006, -.7, .9); }
   else { state.orbit.yaw -= dx * .007; state.orbit.pitch = THREE.MathUtils.clamp(state.orbit.pitch + dy * .003, -.12, .5); }
 });
 canvas.addEventListener('pointerup', (e) => {
-  const d = down; down = null; canvas.classList.remove('drag'); if (!d || d.moved || state.mode !== 'walk') return;
+  const d = down; down = null; canvas.classList.remove('drag'); if (e.pointerType === 'mouse') hover = { x: e.clientX, y: e.clientY }; if (!d || d.moved || state.mode !== 'walk') return;
   const o = pick(e.clientX, e.clientY); if (o) return openProduct(productById[o.userData.productId]);
   if (ray.ray.intersectPlane(floor, hitP) && Math.abs(hitP.x) < W / 2 && Math.abs(hitP.z) < D / 2) { state.goal = hitP.clone(); state.goalT = 0; marker.position.set(hitP.x, .02, hitP.z); marker.material.opacity = .85; }
 });
-canvas.addEventListener('pointercancel', () => { down = null; });
+canvas.addEventListener('pointerleave', () => { hover = null; });
+canvas.addEventListener('pointercancel', () => { down = null; hover = null; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); const o = state.orbit; o.dist = THREE.MathUtils.clamp(o.dist * Math.exp(e.deltaY * .001), state.mode === 'inspect' ? .4 : .38, 1.35); }, { passive: false });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
   if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) return $('cart').classList.add('hidden'); if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(); }
   if (state.mode !== 'walk' || overlayOpen()) return; state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); } if (e.code === 'KeyV') toggleView();
 });
-addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; });
+addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; hover = null; });
 const overlayOpen = () => ['cart', 'fitting', 'manage'].some((i) => !$(i).classList.contains('hidden'));
 const marker = new THREE.Mesh(new THREE.RingGeometry(.15, .18, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); marker.rotation.x = -Math.PI / 2; scene.add(marker);
 function toggleView() { state.third = !state.third; $('viewBtn').textContent = state.third ? '1인칭 보기' : '3인칭 보기'; setLayers(); }
