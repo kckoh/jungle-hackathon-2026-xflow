@@ -97,6 +97,9 @@ for (const id of ids) {
   });
   console.log(`  ✓ ${p.name} (${isUSD ? '$' : '₩'}${p.price}) 이미지 ${p.gallery.length}장`);
 }
+if (!products.length) { console.error('받은 상품이 없어 기존 목록을 그대로 둡니다.'); process.exit(1); }
+// 상품 관리에서 직접 추가한 상품(my-)은 유지
+if (fs.existsSync('data/catalog.json')) products.push(...(JSON.parse(fs.readFileSync('data/catalog.json', 'utf8')).products || []).filter((p) => String(p.id).startsWith('my-')));
 fs.mkdirSync('data', { recursive: true });
 fs.writeFileSync('data/catalog.json', JSON.stringify({ fetchedAt: new Date().toISOString(), source: ORIGIN, brand: 'ADER error', products }, null, 2));
 console.log(`저장: ${products.length}개`, used, '→ data/catalog.json');

@@ -6,98 +6,101 @@
   <title>NOVA DEPT. — Virtual Store</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
-<body>
+<body data-mode="create">
   <canvas id="c"></canvas>
+  <div id="loading"><div class="logo">NOVA DEPT.</div><p id="loadMsg">매장을 여는 중</p></div>
 
-  <!-- 입장 화면 -->
-  <div id="intro" class="overlay">
-    <div class="card">
-      <div class="brand">NOVA DEPT.</div>
-      <div class="tag">VIRTUAL FLAGSHIP · SEOUL</div>
-      <p class="lead">매장에 직접 들어가서 걸어다니고, 내 키와 얼굴로 만든 아바타에 바로 입어보세요.</p>
-      <div class="lbl">아바타</div>
-      <div id="gender" class="seg"><button data-g="male" class="on">남성</button><button data-g="female">여성</button></div>
-      <label>키 (cm)
-        <input id="height" type="number" min="140" max="210" value="175" />
-      </label>
-      <label>체형
-        <input id="build" type="range" min="0.88" max="1.15" step="0.01" value="1" />
-        <span class="range-lbl"><span>슬림</span><span>보통</span><span>건장</span></span>
-      </label>
-      <div id="status" class="soon">연결 상태 확인 중…</div>
-      <button id="enter">매장 입장</button>
-      <button id="openManage" class="dark">상품 관리 (직접 추가)</button>
-      <div class="keys">
-        <span><b>WASD</b> 이동</span><span><b>Shift</b> 달리기</span><span><b>마우스</b> 둘러보기</span>
-        <span><b>E</b> 3D 착용</span><span><b>F</b> 실사 피팅</span><span><b>B</b> 구매 페이지</span><span><b>C</b> 장바구니</span><span><b>V</b> 1인칭/3인칭</span><span><b>1~4</b> 사이즈</span>
-      </div>
-    </div>
-  </div>
+  <!-- 입장: 내 아바타 만들기 -->
+  <aside id="create" class="side">
+    <div class="logo">NOVA DEPT.</div>
+    <h1>사기 전에<br>먼저 입어 보세요</h1>
+    <button id="startImport" class="big"><b>옷 가져와서 입어 보기</b><span>사진이나 쇼핑몰 링크를 넣으면 아바타가 입어요</span></button>
+    <div class="tabs" role="tablist"><button data-tab="body" class="on">체형</button><button data-tab="face">얼굴·머리</button></div>
 
-  <!-- HUD -->
-  <div id="hud" class="hidden">
-    <div id="product" class="panel hidden">
-      <div class="p-head"><img id="pImg" alt=""><div><div id="pBrand" class="p-brand">NOVA DEPT.</div><div id="pMall" class="p-mall"></div></div></div>
-      <div id="pName" class="p-name"></div>
-      <div id="pColor" class="p-color"></div>
-      <div id="pPrice" class="p-price"></div>
-      <div id="pSizes" class="sizes"></div>
-      <div id="pRec" class="rec"></div>
-      <img id="pModel" class="p-model" alt="모델 착용">
-      <div class="actions"><span><b>E</b> 3D 착용</span><span><b>F</b> 실사 피팅</span><span><b>B</b> 구매</span><span><b>C</b> 담기</span></div>
+    <div data-pane="body">
+      <div class="field"><span class="lbl">기본 모델</span><div id="gender" class="seg"><button data-g="male" class="on">남성</button><button data-g="female">여성</button></div></div>
+      <label class="field"><span class="lbl">키 <output id="heightOut">175cm</output></span><input id="height" type="range" min="145" max="200" value="175"></label>
+      <label class="field"><span class="lbl">체형 <output id="buildOut">보통</output></span><input id="build" type="range" min="0.88" max="1.15" step="0.01" value="1"></label>
     </div>
-    <div id="cart" class="panel small">
-      <div class="row"><span>장바구니</span><b id="cartCount">0</b></div>
-      <div id="cartTotal" class="total">₩0</div>
-      <div id="wearing" class="wearing"></div>
+
+    <div data-pane="face" class="hidden">
+      <div class="field"><span class="lbl">피부색</span><div id="skin" class="swatches"></div></div>
+      <div class="field"><span class="lbl">머리색</span><div id="hair" class="swatches"></div></div>
+      <p class="note">왼쪽 아바타를 끌면 돌려 볼 수 있어요.</p>
     </div>
-    <div id="mode" class="mode">1인칭</div>
-    <div id="cross"></div>
-    <div id="toast"></div>
-    <div class="help">WASD 이동 · Shift 달리기 · E 3D 착용 · F 실사 피팅 · B 구매 · C 담기 · V 시점 · ESC 메뉴</div>
-  </div>
+
+    <div class="foot"><button id="enter" class="primary">매장 들어가기</button><button id="openManage" class="text">상품 관리</button></div>
+  </aside>
+
+  <!-- 매장 안 -->
+  <header id="bar"><button class="logo" id="home" title="아바타 다시 만들기">NOVA DEPT.</button>
+    <nav><button id="viewBtn">3인칭 보기</button><button id="mirrorBtn">피팅룸</button><button id="cartBtn">장바구니 <b id="cartCount">0</b></button></nav></header>
+  <div id="tip"><b id="tipName"></b><span id="tipPrice"></span></div>
+  <div id="help">화면을 끌어 둘러보고, 바닥을 눌러 이동하고, 상품을 눌러 집어 보세요 <span>WASD 이동 · Shift 달리기</span></div>
+
+  <!-- 상품 상세 -->
+  <aside id="product" class="side">
+    <button class="close" data-close>닫기</button>
+    <p id="pBrand" class="eyebrow"></p><h2 id="pName"></h2><p id="pPrice" class="price"></p>
+    <p id="pDesc" class="desc"></p>
+    <div id="pPhotos" class="hidden"></div>
+    <div class="field" id="pColorBox"><span class="lbl">색상 <output id="pColor"></output></span><div id="pColors" class="swatches"></div></div>
+    <div class="field"><span class="lbl">사이즈 <output id="pRec"></output></span><div id="pSizes" class="sizes"></div><p id="pFit" class="note"></p></div>
+    <div class="foot"><button id="pTry" class="primary">입어 보기</button><div class="row2"><button id="pAdd" class="line">장바구니 담기</button><button id="pReal" class="line">내 사진에 입혀 보기</button></div><button id="pLink" class="text hidden">판매 페이지 열기</button></div>
+  </aside>
+  <figure id="pModel" class="hidden"><img alt=""><figcaption></figcaption></figure>
+  <dialog id="photoView"><img alt=""><button class="close" aria-label="사진 닫기">닫기</button></dialog>
+  <p id="turnHint">끌어서 돌려 보기 · 휠로 확대</p>
 
   <!-- 피팅룸 -->
+  <aside id="fit" class="side">
+    <button class="close" data-close>매장으로</button>
+    <h2>피팅룸</h2>
+    <div id="fitWorn"></div>
+    <div class="foot"><div class="total"><span>입은 옷 합계</span><b id="fitTotal">₩0</b></div><button id="fitReal" class="primary">내 사진에 입혀 보기</button><button id="fitAdd" class="line">입은 옷 모두 담기</button></div>
+  </aside>
+  <div id="closet"><div id="closetTabs" class="tabs"></div><div id="closetList"></div></div>
+
+  <!-- 장바구니 -->
+  <div id="cart" class="drawer hidden"><div class="sheet"><button class="close" id="cartClose">닫기</button><h2>장바구니</h2><div id="cartList"></div>
+    <div class="foot"><div class="total"><span>합계</span><b id="cartTotal">₩0</b></div><button id="checkout" class="primary">주문하기</button><p class="note">데모 매장이라 실제 결제는 되지 않아요.</p></div></div></div>
+
+  <div id="toast" role="status"></div>
+
+  <!-- AI 실사 피팅 -->
   <div id="fitting" class="overlay hidden">
-    <div class="fit">
-      <div class="fit-top"><div><div class="brand sm">FITTING ROOM</div><div class="tag">AI 실사 가상 피팅</div></div><button id="fitClose" class="ghost">닫기 ✕</button></div>
+    <div class="panel">
+      <button class="close" id="fitClose">닫기</button><h2>내 사진에 입혀 보기</h2>
       <div class="fit-cols">
-        <div class="fit-col"><div class="fit-lbl">내 전신 사진</div><div id="fitPerson" class="fit-box click"></div><input id="fitFile" type="file" accept="image/*" hidden></div>
-        <div class="fit-col"><div class="fit-lbl">상품</div><div class="fit-prod2"><div class="fit-box prod"><img id="fitProdImg" alt=""></div><div id="fitModelBox" class="fit-box model"><img id="fitModelImg" alt="모델 착용"></div></div>
-          <div id="fitProdName" class="fit-name"></div><div id="fitProdPrice" class="fit-price"></div><div id="fitProdMall" class="fit-mall"></div><div id="fitGallery" class="fit-gallery"></div></div>
-        <div class="fit-col"><div class="fit-lbl">입어본 모습</div><div id="fitResult" class="fit-box"></div></div>
+        <div><div class="lbl">내 전신 사진</div><div id="fitPerson" class="fit-box click"></div><input id="fitFile" type="file" accept="image/*,.heic" hidden></div>
+        <div><div class="lbl" id="fitMidLbl">모델 착용</div><div id="fitModelBox" class="fit-box model"><img id="fitModelImg" alt="모델 착용"></div><div class="fit-box prod"><img id="fitProdImg" alt="상품"></div><div id="fitGallery"></div>
+          <p id="fitProdName"></p><p id="fitProdPrice" class="price"></p><p id="fitProdMall" class="note"></p></div>
+        <div><div class="lbl">입어본 모습</div><div id="fitResult" class="fit-box"></div></div>
       </div>
-      <div class="fit-actions"><button id="fitGo">실사 피팅 생성</button><button id="fitBuy" class="dark">구매 페이지로 이동 ↗</button></div>
-      <div class="fit-note">AI가 생성한 이미지라 실제 핏·색감과 다를 수 있어요. 사진은 피팅 생성에만 쓰이고 이 브라우저에만 저장돼요.</div>
+      <div class="row2"><button id="fitGo" class="primary">이미지 만들기</button><button id="fitBuy" class="line">판매 페이지 열기</button></div>
+      <p id="fitKey" class="note err hidden">이미지를 만들려면 OpenAI 키가 필요해요. src/.env 에 OPENAI_API_KEY 를 넣고 서버를 다시 켜 주세요.</p>
+      <p class="note">만들기를 누르면 전신 사진과 상품 사진이 OpenAI로 전송돼요. AI 이미지라 실제 핏과 색은 다를 수 있어요. 전신 사진은 다음에 다시 쓰도록 이 브라우저에도 저장돼요. <button id="fitForget" class="text">저장된 전신 사진 지우기</button></p>
     </div>
   </div>
 
   <!-- 상품 관리 -->
   <div id="manage" class="overlay hidden">
-    <div class="fit mg">
-      <div class="fit-top"><div><div class="brand sm">PRODUCTS</div><div class="tag">사이트에서 고른 상품을 붙여넣어 진열</div></div><button id="mgClose" class="ghost">닫기 ✕</button></div>
+    <div class="panel">
+      <button class="close" id="mgClose">닫기</button><h2>상품 관리</h2>
       <div class="mg-grid">
-        <form id="mgForm" class="mg-form">
-          <label>상품 이름 *<input name="name" required placeholder="예: Box Logo Hooded Sweatshirt"></label>
-          <div class="mg-row">
-            <label>가격<input name="price" placeholder="$168 또는 235000"></label>
-            <label>종류 *<select name="kind">
-              <option value="top|hoodie">후디/스웻셔츠</option><option value="top|tee">티셔츠</option><option value="top|jacket">재킷/셔츠</option>
-              <option value="pants|">팬츠/쇼츠</option><option value="shoes|">신발</option><option value="cap|">모자</option><option value="bag|">가방</option>
-            </select></label>
-          </div>
+        <form id="mgForm">
+          <label>상품 이름<input name="name" required placeholder="예: 헤비웨이트 후디"></label>
+          <div class="row2"><label>가격<input name="price" placeholder="$168 또는 235000"></label>
+            <label>종류<select name="kind"><option value="top|hoodie">후디/스웻셔츠</option><option value="top|tee">티셔츠</option><option value="top|jacket">재킷/셔츠</option><option value="pants|">팬츠/쇼츠</option><option value="shoes|">신발</option><option value="cap|">모자</option><option value="bag|">가방</option></select></label></div>
           <label>상품 페이지 링크<input name="link" placeholder="https://..."></label>
-          <label>이미지 주소<input name="imageUrl" placeholder="이미지 우클릭 → 이미지 주소 복사"></label>
-          <label class="file">또는 이미지 파일<input name="imageFile" type="file" accept="image/*"><span id="mgFileName">이미지를 저장해서 올리기 (주소가 안 될 때)</span></label>
-          <button type="submit" id="mgAdd">매장에 추가</button>
-          <div id="mgMsg" class="mg-msg"></div>
+          <label>이미지 주소<input name="imageUrl" placeholder="이미지 우클릭 후 주소 복사"></label>
+          <button type="button" id="mgFileName" class="line">또는 이미지 파일 올리기</button><input name="imageFile" type="file" accept="image/*,.heic" hidden>
+          <button type="submit" class="primary">매장에 추가</button><p id="mgMsg" class="note"></p>
         </form>
-        <div><div class="fit-lbl">진열 중인 상품 <span id="mgCount"></span></div><div id="mgList" class="mg-list"></div>
-          <button id="mgApply" class="dark">매장에 반영 (새로고침)</button></div>
+        <div><div class="lbl">진열 중인 상품 <span id="mgCount"></span></div><div id="mgList"></div><button id="mgApply" class="line">매장에 반영 (새로고침)</button></div>
       </div>
     </div>
   </div>
-
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

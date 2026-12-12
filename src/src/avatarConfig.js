@@ -17,7 +17,8 @@ export const AVATARS = {
     url: '/avatars/male.glb',
     anims: { idle: '/avatars/anims/m_idle.glb', walk: '/avatars/anims/m_walk.glb', run: '/avatars/anims/m_run.glb' },
     modelHeight: 1.80, // 모델 원본 키(m)
-    cap: { y: 0.085, z: 0.0, scale: [1.4, 1.75, 1.45], tilt: -0.06 }, // 모자 위치(머리 뼈 기준)
+    face: { jaw: .075, chin: -.035, nose: .12, noseOut: .015, eye: .13, tilt: .05, lips: .1, smile: .05 }, // 얼굴형 다듬기 정도
+    cap: { y: 0.105, z: 0.012, scale: [1.02, 1.1, 1.08], tilt: -0.06 }, // 모자 위치(머리 뼈 기준)
     regions: {
       top: [[0.32, 0.02, 0.69, 0.87], [0.0, 0.43, 0.31, 0.59], [0.69, 0.43, 1.0, 0.59]],
       sleeve: [[0.0, 0.56, 0.31, 0.83], [0.69, 0.56, 1.0, 0.83]],
@@ -31,7 +32,8 @@ export const AVATARS = {
     url: '/avatars/female.glb',
     anims: { idle: '/avatars/anims/f_idle.glb', walk: '/avatars/anims/f_walk.glb', run: '/avatars/anims/f_run.glb' },
     modelHeight: 1.70,
-    cap: { y: 0.082, z: -0.01, scale: [1.36, 1.5, 1.44], tilt: -0.1 },
+    face: { jaw: .085, chin: -.02, nose: .13, noseOut: .02, eye: .15, tilt: .07, lips: .14, smile: .08 },
+    cap: { y: 0.095, z: 0.03, scale: [1.02, 1.08, 1.06], tilt: -0.1 },
     regions: {
       top: [[0.33, 0.0, 0.67, 0.76]],
       sleeve: [[0.0, 0.27, 0.33, 0.54], [0.67, 0.27, 1.0, 0.54]],
