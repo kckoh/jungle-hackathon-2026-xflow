@@ -2,15 +2,16 @@
 import OpenAI, { toFile } from 'openai';
 import fs from 'fs';
 import path from 'path';
+import { createHash, randomBytes } from 'crypto';
 import { spawn } from 'child_process';
 import { SECTIONS as DEFAULT_SECTIONS } from './catalog.js';
 import { APP_ROOT, getConfig } from './config.js';
 import { createStorage } from './storage.js';
+import { MIME, UserError, createCandidates, httpUrl, importProduct, makeSafeFetch, sniffImage } from './import.js';
 
-const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com)$/;
+const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com|d31flwjaqugbgy\.cloudfront\.net)$/; // 마지막은 아더에러 공식 사이트가 쓰는 이미지 CDN
 // CATALOG: ader(기본) / local / supreme-site(예전 이름, 호환용) 이면 로컬 목록(catalog.json), naver 면 네이버 쇼핑 검색
 const useLocalCatalog = (c) => ['ader', 'local', 'supreme-site'].includes(c || 'ader');
-const PRIVATE_HOSTS = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[|0\.)/;
 const SLOT = { top: 'rail', pants: 'rail', shoes: 'shelf', cap: 'tableL', bag: 'tableR' };
 const SIZES = { top: ['S', 'M', 'L', 'XL'], pants: ['30', '32', '34', '36'], shoes: ['250', '260', '270', '280'], cap: ['FREE'], bag: ['FREE'] };
 const REGION = { top: 'top (upper-body garment)', pants: 'pants (lower-body garment)', shoes: 'shoes', cap: 'cap (hat)', bag: 'bag' };
@@ -25,7 +26,7 @@ const extFromType = (t) => (t.includes('png') ? 'png' : t.includes('webp') ? 'we
 
 async function readJson(req, limit = 25 * 1024 * 1024) {
   const chunks = []; let size = 0;
-  for await (const c of req) { size += c.length; if (size > limit) throw new Error('요청이 너무 커요'); chunks.push(c); }
+  for await (const c of req) { size += c.length; if (size > limit) throw new UserError('요청이 너무 커요', 413); chunks.push(c); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
@@ -37,8 +38,27 @@ function sendJson(res, code, obj) {
 
 function dataUrlToBuffer(d) {
   const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(d || '');
-  if (!m) throw new Error('이미지 형식이 올바르지 않아요');
+  if (!m) throw new UserError('이미지 형식이 올바르지 않아요');
   return { type: m[1], buf: Buffer.from(m[2], 'base64') };
+}
+
+const STYLE = ['tee', 'sweat', 'shirt', 'hoodie', 'jacket'];
+// 손으로 그린 외곽선: 0~1 좌표 3~400개
+function checkOutline(o) {
+  if (o == null) return undefined;
+  if (!Array.isArray(o) || o.length < 3 || o.length > 400 || !o.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && v >= 0 && v <= 1))) throw new UserError('그린 선을 읽지 못했어요. 다시 그려 주세요.');
+  return o.map((p) => p.map((v) => Math.round(v * 1e4) / 1e4));
+}
+// 저장된 상품 → 화면에서 쓰는 모양
+function toProduct(p) {
+  const gallery = p.gallery || [], isModel = (u) => /_[MW]_?\d|model|worn/i.test(u), flat = gallery.filter((u) => !isModel(u));
+  return {
+    ...p,
+    name: String(p.name).replace(/\s*Product\.?\s*\d+\s*$/i, '').trim(),
+    image: flat[0] || p.image,                         // 옷 전체가 보이는 상품 사진
+    modelImages: gallery.filter(isModel),              // 모델 착용 사진
+    slot: p.slot || SLOT[p.type],
+  };
 }
 
 async function naverSearch(env, query, display) {
@@ -88,18 +108,7 @@ async function handleProducts(res, env, cfg, storage) {
       return sendJson(res, 200, { demo: true, products: [], note: '상품 관리 화면에서 상품을 추가하세요' });
     }
     const j = await storage.readCatalog();
-    const products = (j.products || []).map((p) => {
-      const gallery = p.gallery || [];
-      const isModel = (url) => /_M_|_M\d|model|worn/i.test(url);
-      const flat = gallery.filter((url) => !isModel(url));
-      return {
-        ...p,
-        name: String(p.name).replace(/\s*Product\.?\s*\d+\s*$/i, '').trim(),
-        image: flat[0] || p.image,
-        modelImages: gallery.filter(isModel),
-        slot: p.slot || SLOT[p.type],
-      };
-    });
+    const products = (j.products || []).map(toProduct);
     return sendJson(res, 200, { demo: products.length === 0, products, source: j.source, fetchedAt: j.fetchedAt });
   }
 
@@ -129,15 +138,22 @@ async function handleProducts(res, env, cfg, storage) {
   return sendJson(res, 200, { demo: false, products });
 }
 
-async function handleImageProxy(res, targetParam) {
-  const target = new URL(targetParam);
-  if (target.protocol !== 'https:' || !IMG_HOSTS.test(target.hostname)) return sendJson(res, 400, { error: 'host not allowed' });
+// 받은 사진은 메모리에, 로컬 실행에서는 data/cache 에도 둔다 (네트워크가 끊겨도 데모 가능)
+async function handleImageProxy(res, targetParam, diskDir) {
+  const target = httpUrl(targetParam);
+  if (!target || target.protocol !== 'https:' || !IMG_HOSTS.test(target.hostname)) return sendJson(res, 400, { error: 'host not allowed' });
   const key = target.toString();
   const hit = imgProxyCache.get(key);
   if (hit && Date.now() - hit.t < IMG_CACHE_TTL) {
     res.setHeader('Content-Type', hit.ct);
     res.setHeader('Cache-Control', 'public, max-age=86400');
     return res.end(hit.buf);
+  }
+  const file = diskDir && path.join(diskDir, createHash('sha1').update(key).digest('hex'));
+  if (file && fs.existsSync(file + '.type')) {
+    res.setHeader('Content-Type', fs.readFileSync(file + '.type', 'utf8'));
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(fs.readFileSync(file));
   }
   const r = await fetch(target, { redirect: 'error' });
   if (!r.ok) return sendJson(res, r.status, { error: 'image fetch failed' });
@@ -148,67 +164,91 @@ async function handleImageProxy(res, targetParam) {
     if (imgProxyCache.size >= IMG_CACHE_MAX) imgProxyCache.delete(imgProxyCache.keys().next().value);
     imgProxyCache.set(key, { buf, ct, t: Date.now() });
   }
+  if (file) { fs.mkdirSync(diskDir, { recursive: true }); fs.writeFileSync(file, buf); fs.writeFileSync(file + '.type', ct); }
   res.setHeader('Content-Type', ct);
   res.setHeader('Cache-Control', 'public, max-age=86400');
   return res.end(buf);
 }
 
-async function handleLocalImage(res, pathname, storage) {
+async function handleLocalImage(res, pathname, storage, candidates) {
   const name = localImgName(pathname);
   if (!name) return sendJson(res, 404, { error: 'no image' });
-  const img = await storage.getImage(name);
+  const ext = name.split('.').pop(), cand = candidates.has(name) && candidates.read(name);
+  const img = cand ? { buf: cand } : await storage.getImage(name);
   if (!img) return sendJson(res, 404, { error: 'no image' });
-  res.setHeader('Content-Type', img.contentType);
+  res.setHeader('Content-Type', MIME[ext] || 'image/jpeg');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', name === 'default-person.jpg' ? 'public, max-age=300' : 'public, max-age=31536000, immutable');
   return res.end(img.buf);
 }
 
-async function handleCreateProduct(req, res, env, storage) {
+// 상품 링크나 올린 사진에서 이름·가격·사진 후보 가져오기
+async function handleImport(req, res, env, { safeFetch, candidates }) {
   const b = await readJson(req);
-  if (!b.name || !b.type || !SLOT[b.type]) return sendJson(res, 400, { error: '이름과 종류는 필수예요' });
-
-  let buf, type;
   if (b.imageData) {
-    ({ buf, type } = dataUrlToBuffer(b.imageData));
-  } else if (b.imageUrl) {
-    const iu = new URL(b.imageUrl);
-    if (iu.protocol !== 'https:' || PRIVATE_HOSTS.test(iu.hostname)) return sendJson(res, 400, { error: 'https 공개 이미지 주소만 쓸 수 있어요' });
-    const r = await fetch(iu, { headers: { 'User-Agent': 'Mozilla/5.0' }, redirect: 'error' });
-    if (!r.ok) return sendJson(res, 400, { error: `이미지 주소를 불러오지 못했어요 (HTTP ${r.status}). 이미지를 저장해서 파일로 올려 주세요.` });
-    type = r.headers.get('content-type') || 'image/jpeg';
-    if (!/^image\//.test(type)) return sendJson(res, 400, { error: '이미지 주소가 아니에요' });
-    buf = Buffer.from(await r.arrayBuffer());
-  } else {
-    return sendJson(res, 400, { error: '이미지 파일이나 이미지 주소가 필요해요' });
+    const { buf } = dataUrlToBuffer(b.imageData), ext = sniffImage(buf);
+    if (!ext) throw new UserError('쓸 수 있는 사진이 아니에요. jpg, png, webp 사진을 올려 주세요.');
+    return sendJson(res, 200, { name: '', brand: '', price: 0, link: '', type: null, images: [candidates.batch()(buf, ext)] });
   }
+  return sendJson(res, 200, await importProduct(b.url, { safeFetch, candidates, usdRate: Number(env.USD_TO_KRW || 1400) }));
+}
 
-  const id = 'my-' + Date.now().toString(36);
-  const filename = `${id}.${extFromType(type)}`;
-  await storage.putImage(filename, buf, type);
+async function handleCreateProduct(req, res, env, storage, { safeFetch, candidates }) {
+  const b = await readJson(req);
+  if (!b.name || !b.type || !SLOT[b.type]) throw new UserError('이름과 종류는 필수예요');
+  const link = b.link ? httpUrl(/^[a-z][a-z\d+.-]*:/i.test(b.link) ? b.link : 'https://' + b.link) : null;
+  if (b.link && !link) throw new UserError('상품 링크 주소를 확인해 주세요');
+  const outline = checkOutline(b.outline);
 
+  // 이미지: 올린 파일(dataURL), 링크에서 가져온 후보, 이미지 주소
+  const picked = localImgName(b.image), cand = candidates.has(picked) ? picked : null;
+  let buf;
+  if (b.imageData) {
+    ({ buf } = dataUrlToBuffer(b.imageData));
+  } else if (cand) {
+    buf = candidates.read(cand);
+    if (!buf) throw new UserError('가져온 사진이 지워졌어요. 링크를 다시 넣어 주세요.');
+  } else if (b.imageUrl) {
+    const r = await safeFetch(b.imageUrl, { accept: 'image/avif,image/webp,image/*' });
+    if (r.status !== 200) throw new UserError(`이미지 주소를 불러오지 못했어요 (HTTP ${r.status}). 이미지를 저장해서 파일로 올려 주세요.`);
+    buf = r.buf;
+  } else {
+    throw new UserError('이미지 파일이나 이미지 주소가 필요해요');
+  }
+  const ext = sniffImage(buf);
+  if (!ext) throw new UserError('쓸 수 있는 사진이 아니에요. jpg, png, webp 사진을 파일로 올려 주세요.');
+
+  const id = 'my-' + Date.now().toString(36) + randomBytes(2).toString('hex');
+  const filename = `${id}.${ext}`;
+  await storage.putImage(filename, buf, MIME[ext]);
+
+  // 가격: "$168" 이면 달러, 숫자면 원
   const raw = String(b.price || '').trim();
   const usd = /^\$/.test(raw) ? Number(raw.replace(/[^\d.]/g, '')) : null;
   const rate = Number(env.USD_TO_KRW || 1400);
   const product = {
     id,
     name: String(b.name).slice(0, 120),
-    brand: b.brand || '',
-    mallName: b.link ? new URL(b.link).hostname : '',
+    brand: String(b.brand || '').slice(0, 60),
+    mallName: link ? link.hostname : '',
     price: usd != null ? Math.round(usd * rate) : Number(raw.replace(/[^\d]/g, '')) || 0,
     priceLabel: usd != null ? `$${usd}` : undefined,
     image: `/api/local-img/${filename}`,
-    link: b.link || '',
+    link: link ? link.href : '',
     type: b.type,
-    style: b.style || (b.type === 'top' ? 'tee' : undefined),
+    style: b.type === 'top' ? (STYLE.includes(b.style) ? b.style : 'tee') : undefined,
     slot: SLOT[b.type],
     sizes: SIZES[b.type],
+    outline,
+    mine: b.mine === true || undefined,
   };
 
   const c = await storage.readCatalog();
   c.products = c.products || [];
   c.products.push(product);
   await storage.writeCatalog(c);
-  return sendJson(res, 200, product);
+  if (cand) candidates.drop(cand);
+  return sendJson(res, 200, { ...product, product: toProduct(product) });
 }
 
 async function handleDeleteProduct(res, pathname, storage) {
@@ -239,6 +279,7 @@ async function handleTryOn(req, res, env, storage) {
     const g = new URL(body.garmentUrl);
     if (g.protocol !== 'https:' || !IMG_HOSTS.test(g.hostname)) return sendJson(res, 400, { error: 'garment host not allowed' });
     const r = await fetch(g, { redirect: 'error' });
+    if (!r.ok) return sendJson(res, 502, { error: '상품 사진을 불러오지 못했어요' });
     garment = { type: r.headers.get('content-type') || 'image/jpeg', buf: Buffer.from(await r.arrayBuffer()) };
   }
 
@@ -269,15 +310,24 @@ async function handleTryOn(req, res, env, storage) {
   return sendJson(res, 200, { image: 'data:image/png;base64,' + b64 });
 }
 
-export function createApiHandler(env = process.env) {
+// 다른 사이트가 방문자의 브라우저를 통해 이 API(유료 피팅, 상품 수정)를 호출하는 요청
+const crossSite = (req) => {
+  const o = req.headers.origin;
+  return req.method !== 'GET' && !!o && httpUrl(o)?.host !== req.headers.host;
+};
+
+export function createApiHandler(env = process.env, { allowAddress } = {}) {
   const cfg = getConfig(env);
   const storage = createStorage(env);
+  const tools = { safeFetch: makeSafeFetch(allowAddress), candidates: createCandidates(path.join(cfg.dataDir, 'candidates')) };
+  const diskDir = storage.isRemote ? null : path.join(cfg.dataDir, 'cache');
   maybeAutoFetch(env, cfg, storage);
 
   return async function handleApi(req, res, next) {
     if (!req.url.startsWith('/api/')) return next?.();
     const u = new URL(req.url, 'http://localhost');
     try {
+      if (crossSite(req)) return sendJson(res, 403, { error: '다른 사이트에서는 쓸 수 없어요' });
       if (u.pathname === '/api/status') {
         const cat = await storage.readCatalog();
         return sendJson(res, 200, {
@@ -290,25 +340,23 @@ export function createApiHandler(env = process.env) {
         });
       }
       if (u.pathname === '/api/products') return await handleProducts(res, env, cfg, storage);
-      if (u.pathname === '/api/img') return await handleImageProxy(res, u.searchParams.get('url'));
-      if (u.pathname.startsWith('/api/local-img/')) return await handleLocalImage(res, u.pathname, storage);
+      if (u.pathname === '/api/img') return await handleImageProxy(res, u.searchParams.get('url'), diskDir);
+      if (u.pathname === '/api/import' && req.method === 'POST') return await handleImport(req, res, env, tools);
+      if (u.pathname.startsWith('/api/local-img/')) return await handleLocalImage(res, u.pathname, storage, tools.candidates);
       if (u.pathname === '/api/catalog' && req.method === 'GET') return sendJson(res, 200, await storage.readCatalog());
-      if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage);
+      if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools);
       if (u.pathname.startsWith('/api/catalog/') && req.method === 'DELETE') return await handleDeleteProduct(res, u.pathname, storage);
       if (u.pathname === '/api/tryon' && req.method === 'POST') return await handleTryOn(req, res, env, storage);
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {
+      if (e instanceof UserError) return sendJson(res, e.status4xx, { error: e.message });
       console.error('[api]', e);
       return sendJson(res, 500, { error: e.message || String(e) });
     }
   };
 }
 
-export function apiPlugin(env) {
-  return {
-    name: 'nova-api',
-    configureServer(server) {
-      server.middlewares.use(createApiHandler(env));
-    },
-  };
+export function apiPlugin(env, options) {
+  const attach = (server) => { server.middlewares.use(createApiHandler(env, options)); };
+  return { name: 'nova-api', configureServer: attach, configurePreviewServer: attach };
 }
