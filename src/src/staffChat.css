@@ -1,0 +1,28 @@
+/* 매장 직원 대화 패널 (staffChat.js) */
+.staff-btn kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; margin-left: 6px; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--mute); background: #fff; }
+#bar nav .staff-btn.on { background: var(--ink); color: #fff; } #bar nav .staff-btn.on kbd { background: transparent; color: #cfd5db; border-color: #4a5058; }
+[data-mode=create] .staff { display: none; }
+
+.staff { position: fixed; z-index: 12; left: 22px; bottom: 22px; width: min(360px, calc(100vw - 44px)); height: min(480px, calc(100vh - 120px)); display: flex; flex-direction: column; background: var(--paper); border-radius: 10px; box-shadow: 0 12px 36px rgba(16,18,22,.22); overflow: hidden; }
+.staff header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+.staff-title { display: grid; gap: 1px; } .staff-title b { font-size: 15px; } .staff-title span { font-size: 12px; color: var(--mute); }
+.staff-close { color: var(--mute); font-size: 13px; padding: 4px 6px; } .staff-close:hover { color: var(--ink); }
+
+.staff-log { flex: 1; overflow-y: auto; padding: 14px 14px 6px; display: flex; flex-direction: column; gap: 8px; }
+.staff .msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.staff .msg.from { align-self: flex-start; background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.staff .msg.me { align-self: flex-end; background: var(--ink); color: #fff; border-bottom-right-radius: 4px; }
+.staff .msg.sys { align-self: center; max-width: 100%; background: transparent; color: var(--bad); font-size: 13px; padding: 2px 4px; }
+.staff .msg.wait p { color: var(--mute); letter-spacing: .2em; }
+.msg-links { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.msg-links a { display: inline-block; font-size: 13px; font-weight: 600; color: var(--red); border: 1px solid currentColor; border-radius: 999px; padding: 3px 10px; text-decoration: none; } .msg-links a:hover { background: #eef1ff; }
+
+.staff-form { display: flex; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.staff-form input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 9px 11px; background: #fff; } .staff-form input:focus { outline: none; border-color: var(--ink); }
+.staff-form button { background: var(--ink); color: #fff; border-radius: 6px; padding: 0 14px; font-weight: 700; font-size: 14px; } .staff-form button:disabled { opacity: .45; cursor: default; }
+
+/* 직원 아바타 앞 안내: "E 직원 OOO에게 말 걸기" */
+.staff-hint { position: fixed; z-index: 7; left: 50%; bottom: 76px; transform: translate(-50%, 6px); display: flex; align-items: center; gap: 8px; background: rgba(14,16,20,.84); color: #fff; padding: 9px 16px 9px 10px; border-radius: 999px; font-size: 14px; white-space: nowrap; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; }
+.staff-hint.on { opacity: 1; transform: translate(-50%, 0); }
+.staff-hint kbd { font: 700 12px/1 ui-monospace, Menlo, monospace; background: #fff; color: var(--ink); border-radius: 4px; padding: 4px 7px; }
+[data-mode=create] .staff-hint, [data-mode=fit] .staff-hint, [data-mode=inspect] .staff-hint { display: none; }

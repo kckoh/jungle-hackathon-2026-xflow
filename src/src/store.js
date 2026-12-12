@@ -201,6 +201,8 @@ export function buildStore(scene) {
   return {
     displays, colliders, interactables, mirror, slots, lookbook, applyBrandTheme, setCampaign, tick,
     mannequinSpots: [new THREE.Vector3(-.8, .16, -1.5), new THREE.Vector3(.8, .16, -1.4)],
+    // 직원 자리: 입구 왼쪽, 들어오는 손님 쪽을 보고 서 있음 (staffAvatar.js)
+    staffSpot: { pos: new THREE.Vector3(-1.7, 0, 6.5), rotY: Math.atan2(1.7, 2.2) },
     entrance: new THREE.Vector3(0, 0, 9.2), fittingSpot: new THREE.Vector3(fx, .012, fz + 1.75), ped, mannequins: [],
   };
 }

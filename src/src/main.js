@@ -15,6 +15,8 @@ import { proxied } from './photoGarment.js';
 import { createPriceTags } from './priceTags.js';
 import { createFittingRoom, snapshotProduct } from './fitting.js';
 import { initManage } from './manage.js';
+import { initStaffChat } from './staffChat.js';
+import { createStaff } from './staffAvatar.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -121,7 +123,7 @@ function syncCreate() {
 }
 const HAIR_NAME = { black: ['블랙', '#1d1815'], brown: ['다크 브라운', '#4a3222'], light: ['라이트 브라운', '#8a6238'], ash: ['애쉬', '#77716b'], blonde: ['모델 원래 색', '#cdb07c'] };
 for (const [k, [n, c]] of Object.entries(HAIR_NAME)) { const b = el('button'); b.dataset.h = k; b.title = n; b.setAttribute('aria-label', n); b.style.background = c; b.onclick = () => { me.hair = k; look.hair = HAIR[k]; player?.setLook(look); syncCreate(); }; $('hair').append(b); }
-document.querySelectorAll('#gender button').forEach((b) => b.addEventListener('click', async () => { if (me.gender === b.dataset.g) return; me.gender = b.dataset.g; me.height = me.gender === 'male' ? 175 : 163; syncCreate(); try { await usePlayer(me.gender); } catch (e) { console.error(e); toast('아바타를 불러오지 못했어요. 다시 눌러 주세요.'); } }));
+document.querySelectorAll('#gender button').forEach((b) => b.addEventListener('click', async () => { if (me.gender === b.dataset.g) return; me.gender = b.dataset.g; me.height = me.gender === 'male' ? 175 : 163; syncCreate(); try { await usePlayer(me.gender); useStaff(); } catch (e) { console.error(e); toast('아바타를 불러오지 못했어요. 다시 눌러 주세요.'); } }));
 $('height').addEventListener('input', (e) => { me.height = +e.target.value; player?.setHeight(me.height); syncCreate(); });
 $('build').addEventListener('input', (e) => { me.build = +e.target.value; player?.setBuild(me.build); syncCreate(); });
 let tab = 'body';
@@ -186,6 +188,7 @@ let down = null;
 canvas.addEventListener('pointerdown', (e) => {
   if (isLocked()) {
     if (e.button !== 0 || state.mode !== 'walk' || overlayOpen()) return;
+    if (staffAt(innerWidth / 2, innerHeight / 2) != null) return chat.open();
     const o = pick(innerWidth / 2, innerHeight / 2); if (o) return openProduct(productById[o.userData.productId]);
     if (ray.ray.intersectPlane(floor, hitP) && Math.abs(hitP.x) < W / 2 && Math.abs(hitP.z) < D / 2) { state.goal = hitP.clone(); state.goalT = 0; marker.position.set(hitP.x, .02, hitP.z); marker.material.opacity = .85; }
     return;
@@ -194,7 +197,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (isLocked()) return;
-  if (!down) { if (state.mode === 'walk' && e.pointerType === 'mouse' && !overlayOpen()) { setHot(pick(e.clientX, e.clientY)); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px'; } return; }
+  if (!down) { if (state.mode === 'walk' && e.pointerType === 'mouse' && !overlayOpen()) { setHot(pick(e.clientX, e.clientY)); if (!state.hot && staffAt(e.clientX, e.clientY) != null) canvas.classList.add('point'); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px'; } return; }
   const dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
   if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return; down.moved = true; canvas.classList.add('drag');
   if (state.mode === 'walk') { setHot(null); state.yaw += dx * .0042; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * .0035, -1.1, .9); }
@@ -203,6 +206,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerup', (e) => {
   const d = down; down = null; canvas.classList.remove('drag'); if (!d || d.moved || state.mode !== 'walk' || overlayOpen()) return;
+  if (staffAt(e.clientX, e.clientY) != null) return chat.open();
   const o = pick(e.clientX, e.clientY); if (o) return openProduct(productById[o.userData.productId]);
   if (e.pointerType === 'mouse') { lockPointer(); return; }
   if (ray.ray.intersectPlane(floor, hitP) && Math.abs(hitP.x) < W / 2 && Math.abs(hitP.z) < D / 2) { state.goal = hitP.clone(); state.goalT = 0; marker.position.set(hitP.x, .02, hitP.z); marker.material.opacity = .85; }
@@ -212,7 +216,7 @@ canvas.addEventListener('wheel', (e) => { e.preventDefault(); const o = state.or
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
   if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) { $('cart').classList.add('hidden'); updateHelp(); return; } if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(false); }
-  if (state.mode !== 'walk' || overlayOpen()) return; state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); } if (e.code === 'KeyV') toggleView();
+  if (state.mode !== 'walk' || overlayOpen()) return; if (e.code === 'KeyE' && staff?.near && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return chat.open(); } state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); } if (e.code === 'KeyV') toggleView();
 });
 addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; });
 const overlayOpen = () => ['cart', 'fitting', 'manage'].some((i) => !$(i).classList.contains('hidden'));
@@ -311,6 +315,25 @@ $('checkout').addEventListener('click', () => {
   const nodes = startOrder(rows, { onBack: renderCart, onDone: () => { rows.forEach((x) => { const k = cart.findIndex((c) => c.id === x.id && c.size === x.size); if (k >= 0) cart.splice(k, 1); }); renderCart(); } });
   $('cartList').replaceChildren(...nodes); $('cartList').scrollTop = 0; $('checkout').classList.add('hidden');
 });
+// 매장 직원 대화 (T 키): 지금 장바구니와 보고 있는 상품(들고 보는 상품 → 가리키는 상품)을 같이 보냄
+const chat = initStaffChat({ nav: document.querySelector('#bar nav'), getContext: () => ({ cart: cart.filter((c) => productById[c.id]), viewing: state.product?.id || state.hot?.userData?.productId || null }), onOpen: () => { unlockPointer(); state.keys = {}; chat?.setHint(null); }, onActions: (acts) => {
+  // 직원이 담아 준 상품을 실제 장바구니에 넣음 (브라우저 장바구니가 진짜 상태, 다음 질문 때 다시 보냄)
+  const done = [];
+  for (const a of acts) { const p = a?.type === 'add_to_cart' && productById[a.id]; if (!p) continue; const size = a.size || p.sizes[0] || 'FREE', qty = Math.max(1, Math.min(20, a.qty | 0 || 1)), hit = cart.find((c) => c.id === p.id && c.size === size); if (hit) hit.qty += qty; else cart.push({ id: p.id, size, qty }); done.push(`${p.name} ${size}${qty > 1 ? ' ×' + qty : ''}`); }
+  if (done.length) { renderCart(); toast(`장바구니에 담았어요: ${done.join(', ')}`); }
+} });
+// 매장 직원 아바타: 손님과 반대 성별. 이름은 서버(/api/agent)의 그 성별 직원 이름과 같게
+let staff = null, staffWant = null;
+const STAFF_BOUNDS = { minX: -W / 2 + .5, maxX: W / 2 - .5, minZ: -D / 2 + .5, maxZ: 9.4 }; // 매장 안쪽만 (입구 유리 앞으로 안 나감)
+async function useStaff() {
+  const g = me.gender === 'female' ? 'male' : 'female'; if (staffWant === g) return; staffWant = g;
+  try {
+    const info = await chat.setGender(g); const next = await createStaff({ scene, spot: shop.staffSpot, gender: g, name: info.name || '매장 직원' });
+    if (staffWant !== g) return next.dispose(); // 그 사이 손님이 성별을 또 바꿈
+    staff?.dispose(); staff = next;
+  } catch (e) { console.warn('직원 아바타', e); if (staffWant === g) staffWant = null; }
+}
+const staffAt = (x, y) => { if (!staff?.holder.visible) return null; ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); const d = staff.hit(ray.ray); return d != null && d < 7.5 ? d : null; };
 
 // ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;
@@ -374,7 +397,7 @@ const clock = new THREE.Timer(); let frames = 0, slow = 0, quality = 2;
 function loop(t) {
   requestAnimationFrame(loop); clock.update(t); const raw = clock.getDelta(), dt = Math.min(raw, .05);
   if (!player) return;
-  updatePlayer(dt); updateCamera(dt); shop.tick(clock.getElapsed(), state.mode !== 'create');
+  updatePlayer(dt); updateCamera(dt); if (staff) { staff.update(dt, { playerPos: player.root.position, playerYaw: state.yaw, camera, visible: state.mode !== 'create', walking: state.mode === 'walk' && !overlayOpen(), talking: chat.isOpen(), collide, bounds: STAFF_BOUNDS }); chat.setHint(staff.near ? staff.name : null); } shop.tick(clock.getElapsed(), state.mode !== 'create');
   if (state.mode === 'walk' && isLocked() && !overlayOpen() && frameNo % 2 === 0) setHot(pick(innerWidth / 2, innerHeight / 2));
   // 바라보는 상품 강조: 살짝 들림
   for (const o of lifted) { const to = o.userData.hot ? 1 : 0; o.userData.lift = (o.userData.lift || 0) + (to - (o.userData.lift || 0)) * Math.min(1, dt * 12); const l = o.userData.lift; o.position.copy(o.userData.home); o.position.x += (o.userData.home.x > 5 ? -.07 : o.userData.home.x < -5 ? .06 : 0) * l; o.position.y += (Math.abs(o.userData.home.x) < 5 ? .03 : 0) * l; if (o.userData.inst) shop.displays.sync(o); if (!to && l < .01) { lifted.delete(o); } }
@@ -396,7 +419,7 @@ async function mannequins(demo) {
 (async () => {
   syncCreate(); renderCart();
   try { await usePlayer(me.gender); } catch (e) { console.error(e); $('loadMsg').textContent = '아바타를 불러오지 못했어요. 새로고침해 주세요.'; return; }
-  setMode('create'); $('loading').classList.add('done'); requestAnimationFrame(loop);
+  setMode('create'); $('loading').classList.add('done'); requestAnimationFrame(loop); useStaff();
   // 화면을 먼저 열고, 상품은 뒤에서 진열한다
   fetch(withBrand('/api/status')).then((r) => r.json()).then((s) => { if (s.brand && s.catalogFile) shop.applyBrandTheme({ brand: s.brand }); $('fitKey').classList.toggle('hidden', !!s.openai); $('fitGo').classList.toggle('hidden', !s.openai); }).catch(() => {});
   shop.displays.visible = false; let real = null;

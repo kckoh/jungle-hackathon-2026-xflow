@@ -8,6 +8,7 @@ import { SECTIONS as DEFAULT_SECTIONS } from './catalog.js';
 import { APP_ROOT, getConfig } from './config.js';
 import { createStorage } from './storage.js';
 import { BRANDS, getBrand } from './brands.js';
+import { handleAgent } from './agentApi.js';
 import { MIME, UserError, createCandidates, httpUrl, importProduct, makeSafeFetch, sniffImage } from './import.js';
 
 const IMG_HOSTS = /(^|\.)(pstatic\.net|adererror\.com|hatchingroom\.com|s3-cloud-bucket-ader\.s3\.ap-northeast-2\.amazonaws\.com|d31flwjaqugbgy\.cloudfront\.net)$/; // 마지막은 아더에러 공식 사이트가 쓰는 이미지 CDN
@@ -59,6 +60,10 @@ function toProduct(p) {
     image: p.modelImages ? p.image : flat[0] || p.image, // 옷 전체가 보이는 상품 사진
     modelImages: p.modelImages || gallery.filter(isModel), // 모델 착용 사진 (수집 스크립트가 직접 표시했으면 그대로)
     slot: p.slot || SLOT[p.type],
+    // sizes 는 확인된 옵션만 들어 있어 비어 있을 수 있음 → 매장 사이즈 버튼은 displaySizes/기본값으로
+    sizes: p.sizes?.length ? p.sizes : p.displaySizes?.length ? p.displaySizes : SIZES[p.type] || ['FREE'],
+    // 수집본의 color 는 색 이름 문자열(예: Grey) → 매장 패널 색 이름으로 쓰고, 3D 색(숫자)은 매장이 사진에서 정함
+    ...(typeof p.color === 'string' ? { color: undefined, colorName: p.colorName || p.color } : {}),
   };
 }
 
@@ -363,6 +368,7 @@ export function createApiHandler(env = process.env, { allowAddress } = {}) {
       if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools, brand);
       if (u.pathname.startsWith('/api/catalog/') && req.method === 'DELETE') return await handleDeleteProduct(res, u.pathname, storage, brand);
       if (u.pathname === '/api/tryon' && req.method === 'POST') return await handleTryOn(req, res, env, storage);
+      if (u.pathname === '/api/agent') return await handleAgent(req, res, { env, brand, storage, readJson, sendJson });
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {
       if (e instanceof UserError) return sendJson(res, e.status4xx, { error: e.message });

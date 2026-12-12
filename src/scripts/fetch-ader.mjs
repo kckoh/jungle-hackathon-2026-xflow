@@ -38,7 +38,16 @@ function classify(name) {
 }
 const SLOT = { top: 'rail', pants: 'rail', shoes: 'shelf', cap: 'tableL', bag: 'tableR' };
 const CAP = { rail: 12, shelf: 12, tableL: 3, tableR: 3 };
-const SIZES = { top: ['1', '2', '3', '4'], pants: ['1', '2', '3', '4'], shoes: ['240', '250', '260', '270', '280'], cap: ['FREE'], bag: ['FREE'] };
+// 3D 매장 사이즈 버튼용 기본값. 실제 사이즈 옵션은 사이트가 /api/ 로 불러와서(robots 금지) 수집하지 않아요.
+// 그래서 sizes 는 확인된 값만(지금은 빈 배열), 매장 표시용은 displaySizes 로 분리해요.
+const DISPLAY_SIZES = { top: ['1', '2', '3', '4'], pants: ['1', '2', '3', '4'], shoes: ['240', '250', '260', '270', '280'], cap: ['FREE'], bag: ['FREE'] };
+
+// 상세 정보 아코디언(<dt class="material|info|warning"> ... <div class="body">줄<br>줄</div>)을 줄 배열로
+function detailLines(html, cls) {
+  const m = new RegExp(`<dt class="${cls}">[\\s\\S]*?<div class="body">([\\s\\S]*?)</div>`, 'i').exec(html);
+  if (!m) return [];
+  return m[1].split(/<br\s*\/?>/i).map((x) => decode(x.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
 
 function parseProduct(html, url) {
   // 1) JSON-LD Product 가 있으면 우선 사용
@@ -58,14 +67,24 @@ function parseProduct(html, url) {
     const m = /(USD|KRW|₩|\$)\s?([\d,]+(?:\.\d+)?)/.exec(html.replace(/<[^>]+>/g, ' '));
     if (m) { price = Number(m[2].replace(/,/g, '')); currency = /USD|\$/.test(m[1]) ? 'USD' : 'KRW'; }
   }
-  const soldOut = /OutOfStock/i.test(offer?.availability || '') || /sold\s?out|품절/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, ''));
+  const soldOut = offer?.availability ? /OutOfStock|SoldOut/i.test(offer.availability) : /sold\s?out|품절/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, ''));
+  // 상세 정보: 페이지에 실제로 있는 것만
+  const desc = decode(meta(html, 'description') || '');
+  const color = /\(([^()]+)\)\.\s/.exec(desc)?.[1]?.trim() || null; // "… Sig; BL Tag T-Shirt 07 (Pink). Made in …"
+  const sku = ld?.sku || /^([A-Z0-9]{10,})\s/.exec(desc)?.[1] || null;
+  const mat = detailLines(html, 'material');
+  const material = mat.length ? mat.join(', ').replace(/,\s*\[/g, ' / [').replace(/\],\s*/g, '] ') : null;
+  const info = detailLines(html, 'info');
+  const origin = info.find((l) => /^made in /i.test(l))?.replace(/^made in /i, 'Made in ') || null;
+  const details = info.filter((l) => !/^made in /i.test(l));
+  const care = detailLines(html, 'warning');
   // 이미지: 상품 사진 + 착용(모델) 사진. 같은 상품코드의 S3 이미지를 모두 모음
   const og = meta(html, 'og:image');
   const found = [...html.matchAll(/https:\/\/s3-cloud-bucket-ader[^"'\s)]+?\.(?:webp|jpg|jpeg|png)/gi)].map((m) => m[0]);
   const imgs = [...new Set([...(ld?.image ? [].concat(ld.image) : []), og, ...found].filter(Boolean))];
   const code = /\/pcs\/([^/]+)\//.exec(og || '')?.[1];
   const gallery = code ? imgs.filter((u) => u.includes(code)) : imgs.filter((u) => /\/pcs\//.test(u));
-  return { name, price, currency, soldOut, image: gallery[0] || og, gallery, link: url };
+  return { name, price, currency, soldOut, image: gallery[0] || og, gallery, link: url, color, sku, material, origin, details, care };
 }
 
 const sitemap = await get(`${ORIGIN}/sitemap.xml`);
@@ -93,10 +112,18 @@ for (const id of ids) {
   products.push({
     id: 'ad-' + id, name: p.name, brand: 'ADER error', mallName: 'adererror.com',
     price: isUSD ? Math.round(p.price * USD_TO_KRW) : p.price, priceLabel: isUSD ? `$${p.price}` : undefined,
-    image: p.image, gallery: p.gallery.slice(0, 8), link: p.link, ...c, slot, sizes: SIZES[c.type],
+    image: p.image, gallery: p.gallery.slice(0, 8), link: p.link, ...c, slot,
+    sizes: [], displaySizes: DISPLAY_SIZES[c.type], // sizes: 확인된 옵션만 (사이트 HTML에는 없음)
+    color: p.color, sku: p.sku, material: p.material, origin: p.origin, details: p.details, care: p.care,
+    soldOut: p.soldOut, sourceUrl: p.link,
   });
   console.log(`  ✓ ${p.name} (${isUSD ? '$' : '₩'}${p.price}) 이미지 ${p.gallery.length}장`);
 }
+// 같은 이름이 여러 개면 색을 붙여 구분 (예: "Sig; BL Tag T-Shirt 07 (Pink)")
+const nameCount = {};
+for (const p of products) p.name = p.name.replace(/\s*Product\.?\s*\d+\s*$/i, '').trim(); // 사이트 내부 번호 꼬리 제거
+for (const p of products) nameCount[p.name] = (nameCount[p.name] || 0) + 1;
+for (const p of products) if (nameCount[p.name] > 1 && p.color) p.name = `${p.name} (${p.color})`;
 if (!products.length) { console.error('받은 상품이 없어 기존 목록을 그대로 둡니다.'); process.exit(1); }
 // 상품 관리에서 직접 추가한 상품(my-)은 유지
 if (fs.existsSync('data/catalog.json')) products.push(...(JSON.parse(fs.readFileSync('data/catalog.json', 'utf8')).products || []).filter((p) => String(p.id).startsWith('my-')));

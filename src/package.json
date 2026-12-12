@@ -8,7 +8,10 @@
     "dev:host": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node server/prod.js"
+    "start": "node server/prod.js",
+    "agent": "node agent/cli.mjs",
+    "agent:test": "node agent/selftest.mjs",
+    "agent:prompt": "node agent/prompt.mjs"
   },
   "engines": {
     "node": ">=20"
