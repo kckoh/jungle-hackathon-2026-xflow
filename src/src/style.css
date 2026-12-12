@@ -2,6 +2,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; background: #dfe5ea; color: var(--ink); font: 15px/1.55 "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; word-break: keep-all; }
 #c { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+[data-mode=walk] #c { cursor: default; }
 #c.drag { cursor: grabbing; } #c.point { cursor: pointer; }
 .hidden { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
