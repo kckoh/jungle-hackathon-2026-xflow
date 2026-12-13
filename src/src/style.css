@@ -90,3 +90,7 @@ body.fitting-open #pModel { opacity: 0; visibility: hidden; }
 #fitBig { border: 0; padding: 0; background: #fff; border-radius: 8px; overflow: hidden; margin: auto; } #fitBig::backdrop { background: rgba(14, 16, 20, .72); }
 #fitBig img { display: block; max-width: 94vw; max-height: calc(94vh - 70px); min-height: min(70vh, 720px); object-fit: contain; cursor: zoom-out; background: #e9edf1; }
 #fitBig .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px; } #fitBig .acts a { text-align: center; text-decoration: none; padding: 11px 8px; font-size: 14px; }
+/* 매장을 옮길 때: 브랜드 소개와 진열 진행률 */
+#loading h2 { font-size: 22px; letter-spacing: .04em; margin-top: 10px; } #loadIntro { max-width: min(440px, 84vw); line-height: 1.7; margin: 0 auto; word-break: keep-all; }
+#loadBar { width: min(320px, 70vw); height: 3px; background: rgba(20, 22, 26, .12); margin: 10px auto 0; overflow: hidden; } #loadBar i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .25s; }
+#enter:disabled { opacity: .55; cursor: progress; }

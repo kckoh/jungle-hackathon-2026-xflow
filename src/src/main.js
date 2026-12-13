@@ -6,7 +6,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildStore as buildAder, W, D, H } from './store.js';
 import { buildStore as buildHatchingroom } from './storeHatchingroom.js';
-import { brandId, withBrand, initBrandPicker } from './brand.js';
+import { brandId, withBrand, initBrandPicker, arriving, loadBrands } from './brand.js';
 import { RealAvatar, HAIR, HAIR_STYLES } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
 import { loadRealMerch } from './realMerch.js';
@@ -129,7 +129,8 @@ $('build').addEventListener('input', (e) => { me.build = +e.target.value; player
 let tab = 'body';
 document.querySelectorAll('#create [data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; $('create').dataset.tab = tab; document.querySelectorAll('#create [data-tab]').forEach((x) => x.classList.toggle('on', x === b)); document.querySelectorAll('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab)); }));
 for (const [k, [n, c]] of Object.entries(SKIN)) { const b = el('button'); b.dataset.s = k; b.title = n; b.setAttribute('aria-label', n); b.style.background = `rgb(${c})`; b.onclick = () => { me.skin = k; look.skin = c; player?.setLook(look); syncCreate(); }; $('skin').append(b); }
-$('enter').addEventListener('click', () => { if (!player) return; setMode('walk'); player.root.position.copy(shop.entrance); state.yaw = 0; state.pitch = -.06; lockPointer(); });
+const enterStore = () => { setMode('walk'); player.root.position.copy(shop.entrance); state.yaw = 0; state.pitch = -.06; };
+$('enter').addEventListener('click', () => { if (!player || stocking) return; enterStore(); lockPointer(); });
 $('home').addEventListener('click', () => setMode('create'));
 
 // ── 상품 찾기: 진열품마다 상자 하나로 빠르게 판정 ─────────────────────────────
@@ -159,7 +160,7 @@ function unlockPointer() {
 }
 // ── 매장 메뉴: 매장 안에서 ESC → 다른 매장으로 이동, 피팅룸, 아바타 다시 만들기 ─────────────────────────────
 const menuOpen = () => !$('menu').classList.contains('hidden');
-function openMenu() { if (state.mode !== 'walk' || menuOpen()) return; unlockPointer(); state.keys = {}; state.goal = null; $('menu').classList.remove('hidden'); initBrandPicker($('menuBrands')).catch(() => {}); updateHelp(); $('menuResume').focus(); }
+function openMenu() { if (state.mode !== 'walk' || menuOpen()) return; unlockPointer(); state.keys = {}; state.goal = null; $('menu').classList.remove('hidden'); initBrandPicker($('menuBrands'), true).catch(() => {}); updateHelp(); $('menuResume').focus(); }
 function closeMenu(relock = true) { if (!menuOpen()) return; $('menu').classList.add('hidden'); updateHelp(); if (relock) lockPointer(); }
 $('menuBtn').addEventListener('click', openMenu); $('menuResume').addEventListener('click', () => closeMenu());
 $('menu').addEventListener('click', (e) => { if (e.target === $('menu')) closeMenu(); });
@@ -420,10 +421,16 @@ async function mannequins(demo) {
 (async () => {
   syncCreate(); renderCart();
   try { await usePlayer(me.gender); } catch (e) { console.error(e); $('loadMsg').textContent = '아바타를 불러오지 못했어요. 새로고침해 주세요.'; return; }
-  setMode('create'); $('loading').classList.add('done'); requestAnimationFrame(loop); useStaff();
+  // 진열이 끝나야 매장에 들어갈 수 있음 (진열 중에 걸으면 끊김). 그동안은 아바타를 꾸미거나, 매장을 옮겨 온 경우엔 브랜드 소개를 봄
+  const progress = (v) => { const pct = Math.round(Math.min(1, v) * 100); $('enter').textContent = `매장 준비 중 ${pct}%`; $('loadBar').firstElementChild.style.width = pct + '%'; if (arriving) $('loadMsg').textContent = `상품을 진열하는 중 ${pct}%`; };
+  if (arriving) { for (const id of ['loadBrand', 'loadIntro', 'loadBar']) $(id).classList.remove('hidden'); loadBrands().then((bs) => { const b = bs.find((x) => x.id === brandId); if (!b) return; $('loadBrand').textContent = b.name; $('loadIntro').textContent = b.intro; }).catch(() => {}); enterStore(); }
+  else { setMode('create'); $('loading').classList.add('done'); }
+  progress(0); requestAnimationFrame(loop); useStaff();
   // 화면을 먼저 열고, 상품은 뒤에서 진열한다
   fetch(withBrand('/api/status')).then((r) => r.json()).then((s) => { if (s.brand && s.catalogFile) shop.applyBrandTheme({ brand: s.brand }); $('fitKey').classList.toggle('hidden', !!s.openai); $('fitGo').classList.toggle('hidden', !s.openai); }).catch(() => {});
   shop.displays.visible = false; let real = null;
-  try { const r = await fetch(withBrand('/api/products')); const j = r.ok ? await r.json() : {}; await mannequins(!j.products?.length); if (j.products?.length) real = await loadRealMerch({ scene, shop, interactables, demoObjects }); } catch (e) { console.warn('상품 진열', e); }
-  if (!real) shop.displays.visible = true; stocking = false; tags.update(); window.__store.stocked = true; renderCart(); if (state.mode === 'fit') renderFit();
+  try { const r = await fetch(withBrand('/api/products')); const j = r.ok ? await r.json() : {}; await mannequins(!j.products?.length); if (j.products?.length) real = await loadRealMerch({ scene, shop, interactables, demoObjects, onProgress: progress }); } catch (e) { console.warn('상품 진열', e); }
+  if (!real) shop.displays.visible = true; stocking = false; tags.update(); renderCart(); if (state.mode === 'fit') renderFit();
+  progress(1); await new Promise((r) => setTimeout(r, arriving ? 700 : 150)); // 가려진 채로 몇 장면 그려 텍스처·셰이더를 미리 올림
+  $('enter').disabled = false; $('enter').textContent = '매장 들어가기'; $('loading').classList.add('done'); updateHelp(); window.__store.stocked = true;
 })();
