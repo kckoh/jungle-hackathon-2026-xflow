@@ -155,7 +155,7 @@ export function buildStore(scene) {
   function setCampaign(images = []) {
     const q = sg.createLinearGradient(0, 0, 2048, 905); q.addColorStop(0, '#8fd0f5'); q.addColorStop(.5, '#d8efff'); q.addColorStop(1, '#5aa5e6'); sg.globalCompositeOperation = 'source-over'; sg.fillStyle = q; sg.fillRect(0, 0, 2048, 905);
     sg.globalCompositeOperation = 'multiply'; const n = images.length; images.forEach((im, i) => { const h = 1060 + (i % 2) * 260, w = h * im.width / im.height, x = 2048 * (i + .5) / n - w / 2; const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.translate(0, h); g.scale(1, -1); g.drawImage(im, 0, 0, w, h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'lighten'; const e = g.createLinearGradient(0, 0, w, 0); e.addColorStop(0, '#fff'); e.addColorStop(.22, 'rgba(255,255,255,0)'); e.addColorStop(.78, 'rgba(255,255,255,0)'); e.addColorStop(1, '#fff'); g.fillStyle = e; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'color-dodge'; g.fillStyle = '#1c1c1c'; g.fillRect(0, 0, w, h); sg.drawImage(c, x, -30 - (i % 2) * 60); });
-    sg.globalCompositeOperation = 'source-over'; if (!n) { sg.fillStyle = '#fff'; sg.font = 'italic 900 230px "Helvetica Neue", Arial'; sg.textAlign = 'center'; sg.fillText('XFLOW DEPT.', 1024, 530); } screenT.needsUpdate = true;
+    sg.globalCompositeOperation = 'source-over'; if (!n) { sg.fillStyle = '#fff'; sg.font = '900 200px "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Helvetica Neue", Arial, sans-serif'; sg.textAlign = 'center'; sg.fillText('옷입히기.com', 1024, 530); } screenT.needsUpdate = true;
   }
   setCampaign(); const SX = -1.3;
   const screen = add(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: screenT }), SX, SH / 2 + .14, -D / 2 + .07, { cast: false }); screen.receiveShadow = false; add(B(SW + .06, SH + .06, .05), black, SX, SH / 2 + .14, -D / 2 + .035);
@@ -170,7 +170,7 @@ export function buildStore(scene) {
     add(B(.34, .05, .7, .01), steel, 0, .03, .08, { parent: portal }); for (const s of [-1, 1]) add(B(.02, .62, .1), steelV, s * .12, .32, .08, { parent: portal, rz: s * .12 }); box(4.3, -D / 2 + 1.25, 1.1, .8); }
   // 계산대
   add(B(2.5, .95, .7), panels(5), -7.75, .475, -9.0); add(B(2.6, .03, .8), steel, -7.75, .965, -9.0); add(B(.3, .2, .012, .004), black, -7.2, 1.13, -8.98, { rx: -.3, ry: Math.PI }); add(B(.1, .05, .1), black, -7.2, 1.0, -9.0); box(-7.75, -9.0, 2.6, .8);
-  const sign = add(new THREE.PlaneGeometry(2.8, .7), new THREE.MeshBasicMaterial({ map: textTexture('XFLOW DEPT.', { color: '#101114', font: 'italic 900 165px "Helvetica Neue", Arial' }), transparent: true }), -7.75, 2.75, -D / 2 + .02, { cast: false }); sign.receiveShadow = false;
+  const sign = add(new THREE.PlaneGeometry(2.8, .7), new THREE.MeshBasicMaterial({ map: textTexture('옷입히기.com', { color: '#101114', font: '900 140px "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Helvetica Neue", Arial, sans-serif' }), transparent: true }), -7.75, 2.75, -D / 2 + .02, { cast: false }); sign.receiveShadow = false;
   const sub = add(new THREE.PlaneGeometry(2.2, .27), new THREE.MeshBasicMaterial({ map: textTexture('SEOUL · SEONGSU', { color: '#4b525b', font: '500 80px "Helvetica Neue", Arial', letter: 22 }), transparent: true }), -7.75, 2.36, -D / 2 + .02, { cast: false }); sub.receiveShadow = false;
 
   // ── 피팅 존: 거울 + 빛나는 구슬 ─────────────────────

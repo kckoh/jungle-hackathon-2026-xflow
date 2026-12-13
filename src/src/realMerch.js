@@ -80,17 +80,19 @@ function lookbookOf(placed, n) {
  * 실제 상품 목록(/api/products)을 불러와 매장에 진열. 목록이 없으면 null 을 돌려주고 데모 상품을 그대로 둡니다.
  * 흰 배경 단독컷은 사진에서 오린 입체 상품으로, 배경을 뗄 수 없는 사진은 카드로 진열합니다.
  */
-export async function loadRealMerch({ scene, shop, interactables, demoObjects }) {
+export async function loadRealMerch({ scene, shop, interactables, demoObjects, onProgress = () => {} }) {
   const r = await fetch(withBrand('/api/products'));
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || 'products API error');
   if (j.demo || !j.products.length) return null;
   const { slots, lookbook } = shop; let skipped = 0;
   const mine = [], ready = [], cards = [];
+  let seen = 0;
   await Promise.all(j.products.map(async (p) => { // 분석은 워커에서 동시에
     p.color ??= 0xdddddd; p.colorName ||= COLOR[/([A-Z]{2})(?:_|\/)/.exec(String(p.image).split('/').slice(-2).join('/'))?.[1]] || '';
     if (isMine(p)) return;
     try { p.ok = await preparePhoto(p); } catch (e) { p.ok = null; skipped++; console.warn('상품 사진 실패', p.name, e); }
+    onProgress(.45 * ++seen / j.products.length);
   }));
   for (const p of j.products) { if (isMine(p)) mine.push(p); else if (p.ok !== null) { (p.ok ? ready : cards).push(p); registerProduct(p); } delete p.ok; }
   const placed = [...ready, ...cards], shots = new Map(), early = (u) => { if (!shots.has(u)) { const t = photoTexture(u); t.catch(() => {}); shots.set(u, t); } return shots.get(u); };
@@ -122,7 +124,7 @@ export async function loadRealMerch({ scene, shop, interactables, demoObjects })
   for (const [p, list] of plan) {
     const mineObjs = [];
     for (const [pos, ry, folded] of list) { const o = folded ? buildFolded(p, folded) : buildDisplay(p); o.position.copy(pos); o.rotation.y = ry; o.userData = { productId: p.id, home: pos.clone() }; scene.add(o); o.visible = false; mineObjs.push(o); await budget(); }
-    made.set(p, mineObjs);
+    made.set(p, mineObjs); onProgress(.45 + .4 * made.size / plan.size);
   }
   for (const list of made.values()) { list.forEach((o) => { o.visible = true; }); const g = instanceDisplays(scene, list); g.visible = false; groups.push(g); objs.push(...list); all.sync ||= g.sync; await budget(); }
   for (const o of demoObjects) { const i = interactables.indexOf(o); if (i >= 0) interactables.splice(i, 1); }
@@ -151,7 +153,7 @@ export async function loadRealMerch({ scene, shop, interactables, demoObjects })
       scene.add(g); interactables.push(g); if (Math.abs(x) < 9) shop.colliders.push({ minX: x - w * .46, maxX: x + w * .46, minZ: z - .42, maxZ: z + .42 });
     } catch (e) { console.warn('모델 사진 실패', e); }
   }));
-  shop.setCampaign(shown.filter(Boolean).slice(0, 5));
+  shop.setCampaign(shown.filter(Boolean).slice(0, 5)); onProgress(.97);
   // 마네킹은 한 벌에 0.1~0.2초씩 걸려서 진열을 마친 뒤 뒤에서 갈아입힌다
   const pick = (type, re) => ready.find((p) => p.type === type && re.test(p.style + p.name + p.colorName)) || ready.find((p) => p.type === type);
   const looks = [{ top: pick('top', /hoodie.*Grey/i), pants: pick('pants', /./) }, { top: pick('top', /shirt.*Blue/), pants: pick('pants', /./), bag: pick('bag', /Black/) }];
