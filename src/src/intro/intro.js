@@ -2,6 +2,7 @@
 // - 페이지가 열릴 때마다(= 매장에 처음 들어올 때, 다른 매장으로 옮길 때) 그 브랜드의 인트로가 재생돼요.
 // - 오른쪽 위 "닫기" 또는 ESC 로 바로 닫히고, 15초가 끝나면 스스로 열리며 뒤의 매장이 드러나요.
 // - 주소에 ?intro=0 을 붙이면 건너뛰어요 (개발할 때).
+// - 소리는 브라우저가 클릭 전엔 못 내게 막아서, 오른쪽 위 '소리 켜기'를 누르면 그 장면부터 들려요 (sound.js, scores.js).
 // - 3D 매장은 인트로 뒤에서 그대로 불러와요. 무거운 첫 준비가 끝나면 0초부터 재생하고,
 //   그 뒤로는 컴포지터 애니메이션(transform/opacity)이라 매장이 일을 해도 잘 끊기지 않아요.
 import './intro.css';
@@ -10,6 +11,8 @@ import { Timeline, EASE } from './timeline.js';
 import { h, U, loadImage } from './dom.js';
 import ader from './ader.js';
 import hatchingroom from './hatchingroom.js';
+import { createSound } from './sound.js';
+import SCORES from './scores.js';
 
 const SCENES = { ader, hatchingroom };
 const DUR = 15;
@@ -18,14 +21,17 @@ const proxied = (url) => (/^(\/|data:|blob:)/.test(url) ? url : '/api/img?url=' 
 function chrome(root, tl, scene) {
   const dept = (document.querySelector('#loading .logo')?.textContent || '').trim();
   const top = h('div', { class: 'ix-top' }, dept && h('b', {}, dept), h('span', {}, `${scene.name}  —  Brand intro`));
-  const close = h('button', { class: 'ix-close', type: 'button', 'aria-label': '소개 영상 닫기' }, h('span', {}, '닫기'), h('i', { 'aria-hidden': 'true' }));
+  const close = h('button', { class: 'ix-btn ix-close', type: 'button', 'aria-label': '소개 영상 닫기' }, h('span', {}, '닫기'), h('i', { 'aria-hidden': 'true' }));
+  const sound = h('button', { class: 'ix-btn ix-sound', type: 'button', 'aria-pressed': 'false' },
+    h('i', { class: 'ix-eq', 'aria-hidden': 'true' }, h('b'), h('b'), h('b'), h('b')), h('span', {}, '소리 켜기'));
+  const acts = h('div', { class: 'ix-acts' }, sound, close);
   const tc = h('span', { class: 'ix-tc' }, '00:00:00');
   const fill = h('i', { class: 'ix-fill' });
   const ticks = scene.chapters.map(([t]) => h('i', { class: 'ix-tick', style: { left: `${(t / DUR) * 100}%` } }));
   const chs = scene.chapters.map(([, name], i) => h('span', { class: 'ix-chap' }, h('em', {}, String(i + 1).padStart(2, '0')), name));
   const src = h('span', { class: 'ix-src' }, `TEXT  ${scene.source}`);
   const bot = h('div', { class: 'ix-bot' }, h('div', { class: 'ix-brow' }, tc, h('div', { class: 'ix-chaps' }, chs), src), h('div', { class: 'ix-bar' }, fill, ticks));
-  root.append(top, bot, close);
+  root.append(top, bot, acts);
 
   tl.to([top, bot], [{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], 0.3, 0.8, EASE.out, { stagger: 0.1 });
   // 닫기 버튼은 재생 전(매장 준비 중)에도 보여야 해서 처음부터 켜 둬요
@@ -40,8 +46,8 @@ function chrome(root, tl, scene) {
     tl.to(chs[i], f, 0, DUR, EASE.linear);
   });
   tl.to([top, bot], fade(1, 0), scene.chromeOut, 0.3, EASE.soft);
-  tl.to(close, fade(1, 0), scene.closeOut, 0.4, EASE.soft);
-  return { close, tc, master };
+  tl.to(acts, fade(1, 0), scene.closeOut, 0.4, EASE.soft);
+  return { close, sound, tc, master };
 }
 const fade = (a, b) => [{ opacity: a }, { opacity: b }];
 
@@ -83,18 +89,31 @@ export function mountIntro(scene) {
 
   const tl = new Timeline(DUR);
   const api = scene.build({ root, tl, uPx }) || {};
-  const { close, tc, master } = chrome(root, tl, scene);
+  const { close, sound, tc, master } = chrome(root, tl, scene);
+  const audio = SCORES[scene.id] && !reduce ? createSound(SCORES[scene.id]) : null;
+  let soundOn = false, playing = false;
 
   let done = false, raf = 0;
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); finish(true); } };
   function finish(fast) {
     if (done) return; done = true;
     removeEventListener('keydown', onKey, true); cancelAnimationFrame(raf);
+    audio?.close(fast ? 0.3 : 1.4); // 끝까지 보면 마지막 울림이 매장 위로 살짝 이어짐
     const end = () => { tl.cancel(); root.remove(); dispatchEvent(new CustomEvent('intro:closed', { detail: { brand: scene.id } })); };
     if (fast) root.animate(fade(1, 0), { duration: 420, easing: EASE.soft, fill: 'forwards' }).finished.then(end, end);
     else end();
   }
   close.addEventListener('click', () => finish(true));
+  if (!audio) sound.remove();
+  sound.addEventListener('click', async () => {
+    soundOn = !soundOn;
+    sound.setAttribute('aria-pressed', String(soundOn));
+    sound.classList.toggle('on', soundOn);
+    sound.lastChild.textContent = soundOn ? '소리 끄기' : '소리 켜기';
+    if (!soundOn) { audio.stop(0.2); return; }
+    const ok = await audio.unlock(); // 클릭 안에서 열어야 소리가 나요
+    if (ok && soundOn && playing && !done) audio.start(tl.time());
+  });
   addEventListener('keydown', onKey, true);
 
   // 타임코드 (HH:MM:SS:FF, 30fps)
@@ -123,6 +142,10 @@ export function mountIntro(scene) {
   wait.querySelector('i').animate([{ translate: '-100% 0' }, { translate: '460% 0' }], { duration: 1150, iterations: Infinity, easing: EASE.inOut });
   const dropWait = () => { if (!wait.isConnected) return; wait.animate(fade(1, 0), { duration: 250, fill: 'forwards' }).finished.then(() => wait.remove(), () => wait.remove()); };
   let held = false;
+  const go = () => {
+    dropWait(); tl.play(); tick(); playing = true;
+    if (soundOn) audio?.start(0); // 기다리는 동안 소리를 켰으면 0초부터 같이
+  };
   const start = () => {
     const t0 = performance.now(), loading = document.getElementById('loading');
     const storeReady = () => !loading || !loading.isConnected || loading.classList.contains('done');
@@ -131,7 +154,7 @@ export function mountIntro(scene) {
       if (held || !root.isConnected) return;
       calm = last && now - last < 50 ? calm + 1 : 0;
       last = now;
-      if ((storeReady() && calm >= 12) || performance.now() - t0 > 9000) { dropWait(); tl.play(); tick(); } else requestAnimationFrame(step);
+      if ((storeReady() && calm >= 12) || performance.now() - t0 > 9000) go(); else requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   };
