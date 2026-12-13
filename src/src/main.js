@@ -9,7 +9,7 @@ import { buildStore as buildHatchingroom } from './storeHatchingroom.js';
 import { brandId, withBrand, initBrandPicker } from './brand.js';
 import { RealAvatar, HAIR, HAIR_STYLES } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
-import { loadRealMerch } from './realMerch.js';
+import { loadRealMerch, addMerch } from './realMerch.js';
 import { startOrder } from './order.js';
 import { proxied } from './photoGarment.js';
 import { createPriceTags } from './priceTags.js';
@@ -303,7 +303,8 @@ function renderFit() {
   $('closetTabs').replaceChildren(...[...TYPES, ['mine', '가져온 옷']].filter(([t]) => have.has(t)).map(([t, n]) => { const b = el('button', t === closet ? 'on' : '', n); b.onclick = () => { closet = t; renderFit(); }; return b; }));
   const tiles = all.filter((p) => (closet === 'mine' ? isMine(p) : p.type === closet)).map((p) => { const b = el('button', player.worn[p.type]?.id === p.id ? 'on' : ''), im = el('img'); im.src = thumb(p); im.alt = `${p.name} ${p.colorName || ''}`; b.title = im.alt; b.append(im, el('span', '', p.price ? won(p.price) : '가격 미정')); b.onclick = () => { tryOn(p, recommended(p)); renderFit(); }; return b; });
   if (stocking) { tiles.length = 0; const m = el('p', '', '옷을 진열하는 중이에요'); m.id = 'closetMsg'; tiles.push(m); }
-  const keep = $('closetList').scrollLeft; $('closetList').replaceChildren(...tiles); $('closetList').scrollLeft = keep;
+  const add = el('button', 'add'); add.append(el('i', '', '+'), el('span', '', '옷 가져오기')); add.onclick = importClothes;
+  const keep = $('closetList').scrollLeft; $('closetList').replaceChildren(add, ...tiles); $('closetList').scrollLeft = keep;
 }
 $('fitAdd').addEventListener('click', () => { const worn = Object.values(player.worn).filter(Boolean); worn.forEach((p) => addToCart(p, sizeWorn[p.type] ?? recommended(p), true)); toast(`${worn.length}개를 장바구니에 담았어요`); });
 
@@ -344,7 +345,15 @@ async function useStaff() {
 }
 const staffAt = (x, y) => { if (!staff?.holder.visible) return null; ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); const d = staff.hit(ray.ray); return d != null && d < 7.5 ? d : null; };
 
-let stocking = true;
+// ── 옷 가져오기 (처음 쓸 때 불러옴): 사진이나 쇼핑몰 링크 → 아바타가 바로 입어 봄 ─────────────────────────────
+let importer = null, stocking = true;
+$('startImport').addEventListener('click', importClothes);
+async function importClothes() {
+  try { importer ||= (await import('./importer.js')).createImporter({ toast, onImported: async (p) => {
+    const ok = await addMerch({ scene, shop, interactables }, p); if (!productById[p.id]) return toast('옷을 추가하지 못했어요');
+    tags.update(); closet = 'mine'; if (ok) tryOn(p, recommended(p)); if (state.mode !== 'fit') setMode('fit'); renderFit(); toast(ok ? `${p.name} 입어 봤어요` : '배경을 떼지 못해 사진 카드로 진열했어요');
+  } }); unlockPointer(); importer.open(); } catch (e) { console.error(e); toast('옷 가져오기를 열지 못했어요'); }
+}
 const tags = createPriceTags(scene, interactables);
 
 const fitting = createFittingRoom({
