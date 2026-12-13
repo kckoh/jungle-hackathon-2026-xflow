@@ -9,11 +9,11 @@ import { buildStore as buildHatchingroom } from './storeHatchingroom.js';
 import { brandId, withBrand, initBrandPicker } from './brand.js';
 import { RealAvatar, HAIR, HAIR_STYLES } from './realAvatar.js';
 import { PRODUCTS, productById, buildDisplay, setHighlight, won, priceText } from './products.js';
-import { loadRealMerch, addMerch } from './realMerch.js';
+import { loadRealMerch } from './realMerch.js';
 import { startOrder } from './order.js';
 import { proxied } from './photoGarment.js';
 import { createPriceTags } from './priceTags.js';
-import { createFittingRoom, snapshotProduct } from './fitting.js';
+import { createFittingRoom, snapshotProduct, snapshotAvatar } from './fitting.js';
 import { initManage } from './manage.js';
 import { initStaffChat } from './staffChat.js';
 import { createStaff } from './staffAvatar.js';
@@ -153,20 +153,28 @@ function lockPointer() {
   if (state.mode !== 'walk' || overlayOpen() || isLocked()) return;
   try { const p = canvas.requestPointerLock?.(); if (p?.catch) p.catch(() => {}); } catch { /* 미지원 환경 */ }
 }
+let selfUnlock = false; // 우리가 푼 것인지(창을 열 때 등), 손님이 ESC 로 푼 것인지
 function unlockPointer() {
-  if (document.pointerLockElement) try { document.exitPointerLock(); } catch { /* 무시 */ }
+  if (document.pointerLockElement) { selfUnlock = true; try { document.exitPointerLock(); } catch { /* 무시 */ } }
 }
+// ── 매장 메뉴: 매장 안에서 ESC → 다른 매장으로 이동, 피팅룸, 아바타 다시 만들기 ─────────────────────────────
+const menuOpen = () => !$('menu').classList.contains('hidden');
+function openMenu() { if (state.mode !== 'walk' || menuOpen()) return; unlockPointer(); state.keys = {}; state.goal = null; $('menu').classList.remove('hidden'); initBrandPicker($('menuBrands')).catch(() => {}); updateHelp(); $('menuResume').focus(); }
+function closeMenu(relock = true) { if (!menuOpen()) return; $('menu').classList.add('hidden'); updateHelp(); if (relock) lockPointer(); }
+$('menuBtn').addEventListener('click', openMenu); $('menuResume').addEventListener('click', () => closeMenu());
+$('menu').addEventListener('click', (e) => { if (e.target === $('menu')) closeMenu(); });
+$('menuFit').addEventListener('click', () => { closeMenu(false); setMode('fit'); }); $('menuHome').addEventListener('click', () => { closeMenu(false); setMode('create'); });
 let helpTimer;
 function updateHelp() {
   clearTimeout(helpTimer);
   const h = $('help');
   if (state.mode !== 'walk' || overlayOpen()) { h.classList.remove('on'); return; }
   if (isLocked()) {
-    h.innerHTML = '마우스로 둘러보기 · 클릭으로 상품 보기 · ESC 커서 해제 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
+    h.innerHTML = '마우스로 둘러보기 · 클릭으로 상품 보기 · ESC 메뉴 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
     h.classList.add('on');
     helpTimer = setTimeout(() => h.classList.remove('on'), 5000);
   } else {
-    h.innerHTML = '화면을 클릭하면 시점 조작 시작 · 상품 클릭 가능 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
+    h.innerHTML = '화면을 클릭하거나 WASD 를 누르면 시점 조작 시작 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span>';
     h.classList.add('on');
   }
 }
@@ -175,7 +183,7 @@ document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', locked);
   down = null; canvas.classList.remove('drag');
   if (locked) { $('tip').style.left = ''; $('tip').style.top = ''; setHot(pick(innerWidth / 2, innerHeight / 2)); }
-  else setHot(null);
+  else { setHot(null); const mine = selfUnlock; selfUnlock = false; if (!mine && state.mode === 'walk' && !overlayOpen() && document.hasFocus()) openMenu(); } // ESC 로 커서가 풀리면 메뉴
   updateHelp();
 });
 document.addEventListener('mousemove', (e) => {
@@ -200,7 +208,9 @@ canvas.addEventListener('pointermove', (e) => {
   if (!down) { if (state.mode === 'walk' && e.pointerType === 'mouse' && !overlayOpen()) { setHot(pick(e.clientX, e.clientY)); if (!state.hot && staffAt(e.clientX, e.clientY) != null) canvas.classList.add('point'); $('tip').style.left = e.clientX + 'px'; $('tip').style.top = e.clientY + 'px'; } return; }
   const dx = e.clientX - down.lx, dy = e.clientY - down.ly; down.lx = e.clientX; down.ly = e.clientY;
   if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return; down.moved = true; canvas.classList.add('drag');
-  if (state.mode === 'walk') { setHot(null); state.yaw += dx * .0042; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * .0035, -1.1, .9); }
+  if (state.mode === 'walk') { // 마우스: 끌면 바로 커서를 잠가 같은 방식(끝없이 회전)으로 이어 감. 터치: 끌어서 둘러보기
+    setHot(null); if (e.pointerType === 'mouse') { lockPointer(); state.yaw -= dx * .0022; state.pitch = THREE.MathUtils.clamp(state.pitch - dy * .0020, -1.1, .9); } else { state.yaw += dx * .0042; state.pitch = THREE.MathUtils.clamp(state.pitch + dy * .0035, -1.1, .9); }
+  }
   else if (state.mode === 'inspect') { turn.userData.vy = dx * .009; turn.rotation.y += dx * .009; turn.rotation.x = THREE.MathUtils.clamp(turn.rotation.x + dy * .006, -.7, .9); }
   else { state.orbit.yaw -= dx * .007; state.orbit.pitch = THREE.MathUtils.clamp(state.orbit.pitch + dy * .003, -.12, .5); }
 });
@@ -215,11 +225,11 @@ canvas.addEventListener('pointercancel', () => { down = null; });
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); const o = state.orbit; o.dist = THREE.MathUtils.clamp(o.dist * Math.exp(e.deltaY * .001), state.mode === 'inspect' ? .4 : .38, 1.35); }, { passive: false });
 addEventListener('keydown', (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return;
-  if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) { $('cart').classList.add('hidden'); updateHelp(); return; } if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(false); }
-  if (state.mode !== 'walk' || overlayOpen()) return; if (e.code === 'KeyE' && staff?.near && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return chat.open(); } state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); } if (e.code === 'KeyV') toggleView();
+  if (e.code === 'Escape') { if (document.querySelector('dialog[open]')) return; if (!$('fitting').classList.contains('hidden')) return fitting.close(); if (!$('cart').classList.contains('hidden')) { $('cart').classList.add('hidden'); updateHelp(); return; } if (state.mode === 'inspect' || state.mode === 'fit') return closePanel(false); if (menuOpen()) return closeMenu(); if (state.mode === 'walk' && !overlayOpen()) return openMenu(); }
+  if (state.mode !== 'walk' || overlayOpen()) return; if (e.code === 'KeyE' && staff?.near && !e.metaKey && !e.ctrlKey) { e.preventDefault(); return chat.open(); } state.keys[e.code] = true; if (/^(Key[WASD]|Arrow)/.test(e.code)) { state.goal = null; e.preventDefault(); lockPointer(); } if (e.code === 'KeyV') toggleView();
 });
 addEventListener('keyup', (e) => { state.keys[e.code] = false; }); addEventListener('blur', () => { state.keys = {}; });
-const overlayOpen = () => ['cart', 'fitting', 'manage'].some((i) => !$(i).classList.contains('hidden'));
+const overlayOpen = () => ['cart', 'fitting', 'manage', 'menu'].some((i) => !$(i).classList.contains('hidden'));
 const marker = new THREE.Mesh(new THREE.RingGeometry(.15, .18, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); marker.rotation.x = -Math.PI / 2; scene.add(marker);
 function toggleView() { state.third = !state.third; $('viewBtn').textContent = state.third ? '1인칭 보기' : '3인칭 보기'; setLayers(); }
 $('viewBtn').addEventListener('click', toggleView); $('mirrorBtn').addEventListener('click', () => { setMode('fit'); });
@@ -254,7 +264,7 @@ function openProduct(p, size) {
 }
 function renderProduct() {
   const p = state.product; if (!p) return;
-  $('pBrand').textContent = p.mallName ? `${p.brand || p.mallName} · ${p.mallName}` : 'NOVA DEPT.'; $('pName').textContent = p.name; $('pPrice').textContent = priceText(p); $('pDesc').textContent = p.image ? '' : DESC[p.type === 'top' ? p.style : p.type] || '';
+  $('pBrand').textContent = p.mallName ? `${p.brand || p.mallName} · ${p.mallName}` : 'XFLOW DEPT.'; $('pName').textContent = p.name; $('pPrice').textContent = priceText(p); $('pDesc').textContent = p.image ? '' : DESC[p.type === 'top' ? p.style : p.type] || '';
   const shots = p.image ? [...new Set([p.image, ...(p.modelImages || [])])].slice(0, 4) : []; $('pPhotos').classList.toggle('hidden', !shots.length);
   $('pPhotos').replaceChildren(...shots.map((u) => { const b = el('button'), im = el('img'); im.src = proxied(u); im.alt = p.name + ' 사진'; b.append(im); b.onclick = () => { if (modelW() && p.modelImages.includes(u)) { $('pModel').firstElementChild.src = im.src; return; } $('photoView').firstElementChild.src = im.src; $('photoView').showModal(); }; return b; }));
   const same = (p.image ? catalog() : PRODUCTS).filter((q) => q.name === p.name && q.type === p.type), sib = p.image && same.length < 2 ? [] : same; $('pColorBox').classList.toggle('hidden', !sib.length); $('pColor').textContent = p.colorName || '';
@@ -291,10 +301,9 @@ function renderFit() {
   $('fitTotal').textContent = won(worn.reduce((a, p) => a + p.price, 0)); $('fitAdd').disabled = $('fitReal').disabled = !worn.length;
   const all = catalog(), have = new Set(all.map((p) => p.type)); if (all.some(isMine)) have.add('mine'); if (!have.has(closet)) closet = 'top';
   $('closetTabs').replaceChildren(...[...TYPES, ['mine', '가져온 옷']].filter(([t]) => have.has(t)).map(([t, n]) => { const b = el('button', t === closet ? 'on' : '', n); b.onclick = () => { closet = t; renderFit(); }; return b; }));
-  const add = el('button', 'add'); add.append(el('i', '', '+'), el('span', '', '옷 가져오기')); add.onclick = importClothes;
   const tiles = all.filter((p) => (closet === 'mine' ? isMine(p) : p.type === closet)).map((p) => { const b = el('button', player.worn[p.type]?.id === p.id ? 'on' : ''), im = el('img'); im.src = thumb(p); im.alt = `${p.name} ${p.colorName || ''}`; b.title = im.alt; b.append(im, el('span', '', p.price ? won(p.price) : '가격 미정')); b.onclick = () => { tryOn(p, recommended(p)); renderFit(); }; return b; });
   if (stocking) { tiles.length = 0; const m = el('p', '', '옷을 진열하는 중이에요'); m.id = 'closetMsg'; tiles.push(m); }
-  const keep = $('closetList').scrollLeft; $('closetList').replaceChildren(add, ...tiles); $('closetList').scrollLeft = keep;
+  const keep = $('closetList').scrollLeft; $('closetList').replaceChildren(...tiles); $('closetList').scrollLeft = keep;
 }
 $('fitAdd').addEventListener('click', () => { const worn = Object.values(player.worn).filter(Boolean); worn.forEach((p) => addToCart(p, sizeWorn[p.type] ?? recommended(p), true)); toast(`${worn.length}개를 장바구니에 담았어요`); });
 
@@ -335,19 +344,11 @@ async function useStaff() {
 }
 const staffAt = (x, y) => { if (!staff?.holder.visible) return null; ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); const d = staff.hit(ray.ray); return d != null && d < 7.5 ? d : null; };
 
-// ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
-let importer = null, stocking = true;
-$('startImport').addEventListener('click', importClothes);
+let stocking = true;
 const tags = createPriceTags(scene, interactables);
-async function importClothes() {
-  try { importer ||= (await import('./importer.js')).createImporter({ toast, onImported: async (p) => {
-    const ok = await addMerch({ scene, shop, interactables }, p); if (!productById[p.id]) return toast('옷을 추가하지 못했어요');
-    tags.update(); closet = 'mine'; if (ok) tryOn(p, recommended(p)); if (state.mode !== 'fit') setMode('fit'); renderFit(); toast(ok ? `${p.name} 입어 봤어요` : '배경을 떼지 못해 사진 카드로 진열했어요');
-  } }); importer.open(); } catch (e) { console.error(e); toast('옷 가져오기를 열지 못했어요'); }
-}
 
 const fitting = createFittingRoom({
-  renderer, proxied, env: studioEnv,
+  renderer, proxied, env: studioEnv, avatarPhoto: () => (player ? snapshotAvatar(renderer, player.root, player.heightCm / 100, studioEnv) : null),
   onOpen() { unlockPointer(); document.body.classList.add('fitting-open'); updateHelp(); },
   onClose() { document.body.classList.remove('fitting-open'); updateHelp(); },
 }); initManage();

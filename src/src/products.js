@@ -6,7 +6,7 @@ import { buildGarment, inkFor } from './garments.js';
 import { fbm, smoothNormals } from './geomUtil.js';
 import { photoMesh, photoBeanie } from './photoGarment.js';
 
-// ── 상품 데이터 (오리지널 브랜드 "NOVA DEPT.") ─────────────────────────
+// ── 상품 데이터 (오리지널 브랜드 "XFLOW DEPT.") ─────────────────────────
 // type: 아바타에 어떻게 입혀지는지 (top / pants / cap / shoes / bag)
 export const PRODUCTS = [
   { id: 'hd-blk', name: 'Orbit 헤비웨이트 후디', color: 0x1b1b1d, colorName: 'Jet Black', type: 'top', style: 'hoodie', price: 139000, sizes: ['S', 'M', 'L', 'XL'] },
@@ -175,7 +175,7 @@ export function buildBag(p, { strap = true } = {}) {
   g.add(soft(.3, .2, .085, .035, mat));
   const pocket = soft(.25, .105, .035, .015, mat); pocket.position.set(0, -.035, .055); g.add(pocket);
   for (const [y, zz, w] of [[.068, .052, .25], [.012, .071, .22]]) { const tape = mesh(new RoundedBoxGeometry(w, .012, .006, 2, .002), dark); tape.position.set(0, y, zz); g.add(tape); const zip = mesh(new THREE.BoxGeometry(w - .01, .0028, .003), steel); zip.position.set(0, y, zz + .003); g.add(zip); const pull = mesh(new RoundedBoxGeometry(.006, .026, .003, 2, .001), steel); pull.position.set(w / 2 - .02, y - .014, zz + .006); g.add(pull); }
-  const lbl = mesh(new THREE.PlaneGeometry(.05, .016), new THREE.MeshStandardMaterial({ roughness: .8, map: textTexture('NOVA', { w: 256, h: 82, font: 'italic 900 54px "Helvetica Neue", Arial', color: '#151515', bg: '#efeadf' }) })); lbl.position.set(-.07, -.06, .0775); g.add(lbl);
+  const lbl = mesh(new THREE.PlaneGeometry(.05, .016), new THREE.MeshStandardMaterial({ roughness: .8, map: textTexture('XFLOW', { w: 256, h: 82, font: 'italic 900 46px "Helvetica Neue", Arial', color: '#151515', bg: '#efeadf' }) })); lbl.position.set(-.07, -.06, .0775); g.add(lbl);
   if (strap) {
     const c = new THREE.CatmullRomCurve3([[-.145, .05, 0], [-.15, .13, 0], [-.09, .21, -.01], [.02, .225, -.02], [.11, .18, -.01], [.15, .12, 0], [.145, .05, 0]].map((v) => new THREE.Vector3(...v)));
     const s = new THREE.Shape(); s.moveTo(-.002, -.014); s.lineTo(.002, -.014); s.lineTo(.002, .014); s.lineTo(-.002, .014);

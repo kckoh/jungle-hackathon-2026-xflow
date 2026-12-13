@@ -3,18 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NOVA DEPT. — Virtual Store</title>
+  <title>XFLOW DEPT. — Virtual Store</title>
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body data-mode="create">
   <canvas id="c"></canvas>
-  <div id="loading"><div class="logo">NOVA DEPT.</div><p id="loadMsg">매장을 여는 중</p></div>
+  <div id="loading"><div class="logo">XFLOW DEPT.</div><p id="loadMsg">매장을 여는 중</p></div>
 
   <!-- 입장: 내 아바타 만들기 -->
   <aside id="create" class="side">
-    <div class="logo">NOVA DEPT.</div>
+    <div class="logo">XFLOW DEPT.</div>
     <h1>사기 전에<br>먼저 입어 보세요</h1>
-    <button id="startImport" class="big"><b>옷 가져와서 입어 보기</b><span>사진이나 쇼핑몰 링크를 넣으면 아바타가 입어요</span></button>
     <div class="field"><span class="lbl">브랜드 매장</span><div id="brands" class="seg"></div></div>
     <div class="tabs" role="tablist"><button data-tab="body" class="on">체형</button><button data-tab="face">얼굴·머리</button></div>
 
@@ -35,8 +34,8 @@
   </aside>
 
   <!-- 매장 안 -->
-  <header id="bar"><button class="logo" id="home" title="아바타 다시 만들기">NOVA DEPT.</button>
-    <nav><button id="viewBtn">3인칭 보기</button><button id="mirrorBtn">피팅룸</button><button id="cartBtn">장바구니 <b id="cartCount">0</b></button></nav></header>
+  <header id="bar"><button class="logo" id="home" title="아바타 다시 만들기">XFLOW DEPT.</button>
+    <nav><button id="menuBtn">매장 이동</button><button id="viewBtn">3인칭 보기</button><button id="mirrorBtn">피팅룸</button><button id="cartBtn">장바구니 <b id="cartCount">0</b></button></nav></header>
   <div id="crosshair" aria-hidden="true"></div>
   <div id="tip"><b id="tipName"></b><span id="tipPrice"></span></div>
   <div id="help">화면을 클릭해 시점 조작 시작 · 상품을 눌러 집어 보세요 <span>WASD 이동 · Shift 달리기 · V 시점 전환</span></div>
@@ -70,12 +69,24 @@
 
   <div id="toast" role="status"></div>
 
+  <!-- 매장 메뉴 (ESC) -->
+  <div id="menu" class="overlay hidden">
+    <div class="panel menu">
+      <h2>메뉴</h2>
+      <button id="menuResume" class="primary">계속 둘러보기</button>
+      <div class="field"><span class="lbl">다른 매장으로 이동</span><div id="menuBrands" class="seg"></div></div>
+      <div class="row2"><button id="menuFit" class="line">피팅룸</button><button id="menuHome" class="line">아바타 다시 만들기</button></div>
+      <p class="note">ESC 를 다시 누르면 매장으로 돌아가요.</p>
+    </div>
+  </div>
+
   <!-- AI 실사 피팅 -->
   <div id="fitting" class="overlay hidden">
     <div class="panel">
       <button class="close" id="fitClose">닫기</button><h2>내 사진에 입혀 보기</h2>
       <div class="fit-cols">
-        <div><div class="lbl">내 전신 사진</div><div id="fitPerson" class="fit-box click"></div><input id="fitFile" type="file" accept="image/*,.heic" hidden></div>
+        <div><div class="lbl">내 전신 사진</div><div id="fitPerson" class="fit-box click"></div><input id="fitFile" type="file" accept="image/*,.heic" hidden>
+          <div class="row2 pick"><button id="fitDefault" class="line">기본 모델</button><button id="fitUpload" class="line">내 사진 올리기</button></div></div>
         <div><div class="lbl" id="fitMidLbl">모델 착용</div><div id="fitModelBox" class="fit-box model"><img id="fitModelImg" alt="모델 착용"></div><div class="fit-box prod"><img id="fitProdImg" alt="상품"></div><div id="fitGallery"></div>
           <p id="fitProdName"></p><p id="fitProdPrice" class="price"></p><p id="fitProdMall" class="note"></p></div>
         <div><div class="lbl">입어본 모습</div><div id="fitResult" class="fit-box"></div></div>
@@ -85,6 +96,8 @@
       <p class="note">만들기를 누르면 전신 사진과 상품 사진이 OpenAI로 전송돼요. AI 이미지라 실제 핏과 색은 다를 수 있어요. 전신 사진과 만든 결과는 다시 쓰도록 이 브라우저에만 저장돼요. 같은 사진과 상품이면 새로 만들지 않고 저장된 결과를 보여 줘요. <button id="fitForget" class="text">저장된 사진과 결과 지우기</button></p>
     </div>
   </div>
+
+  <dialog id="fitBig"><img alt="입어본 모습"><div class="acts"><a class="primary" download="xflow-tryon.png">저장</a><button class="line" type="button">닫기</button></div></dialog>
 
   <!-- 상품 관리 -->
   <div id="manage" class="overlay hidden">
