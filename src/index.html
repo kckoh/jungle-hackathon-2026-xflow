@@ -8,7 +8,7 @@
 </head>
 <body data-mode="create">
   <canvas id="c"></canvas>
-  <div id="loading"><div class="logo">XFLOW DEPT.</div><p id="loadMsg">매장을 여는 중</p></div>
+  <div id="loading"><div class="logo">XFLOW DEPT.</div><h2 id="loadBrand" class="hidden"></h2><p id="loadIntro" class="hidden"></p><div id="loadBar" class="hidden"><i></i></div><p id="loadMsg">매장을 여는 중</p></div>
 
   <!-- 입장: 내 아바타 만들기 -->
   <aside id="create" class="side">
@@ -30,7 +30,7 @@
       <p class="note">왼쪽 아바타를 끌면 돌려 볼 수 있어요.</p>
     </div>
 
-    <div class="foot"><button id="enter" class="primary">매장 들어가기</button><button id="openManage" class="text">상품 관리</button></div>
+    <div class="foot"><button id="enter" class="primary" disabled>매장 준비 중</button><button id="openManage" class="text">상품 관리</button></div>
   </aside>
 
   <!-- 매장 안 -->

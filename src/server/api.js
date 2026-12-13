@@ -344,7 +344,7 @@ export function createApiHandler(env = process.env, { allowAddress } = {}) {
       if (u.pathname === '/api/brands') {
         const brands = await Promise.all(BRANDS.map(async (b) => {
           const cat = await storage.readCatalog(b.catalogFile);
-          return { id: b.id, name: b.name, label: b.label, site: b.site, count: (cat.products || []).length };
+          return { id: b.id, name: b.name, label: b.label, site: b.site, intro: b.intro || '', count: (cat.products || []).length };
         }));
         return sendJson(res, 200, { brands, default: BRANDS[0].id });
       }
