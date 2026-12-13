@@ -1,6 +1,6 @@
 // 매장 직원 아바타: 손님 아바타와 반대 성별로 입구 옆에서 맞이해요.
 // - RealAvatar(같은 glb·애니메이션 캐시)를 그대로 쓰고, 매장 톤에 맞춘 단정한 검정 셔츠·네이비 바지를 입혀요
-// - 손님을 1.8~2.5m 거리로 걸어서 따라다녀요 (진열대·벽은 피하고, 손님 정면은 막지 않음). 대화창이 열리면 손님 앞에서 마주 봐요
+// - 손님이 6m 넘게 멀어지면 잠깐 있다가 천천히 걸어와 3m쯤에서 멈춰요 (바짝 따라붙지 않음. 진열대·벽은 피하고, 손님 정면은 막지 않음). 대화창이 열리면 손님 앞에서 마주 봐요
 // - 머리 위 이름표, 가까이서 바라보면 "E 대화하기" 안내. 레이어 0 이라 1인칭·3인칭·거울 모두 보여요
 import * as THREE from 'three';
 import { RealAvatar } from './realAvatar.js';
@@ -12,6 +12,7 @@ const OUTFIT = {
 };
 const HEIGHT = { female: 166, male: 179 };
 const TALK = 3.4; // 이 거리 안에서 바라보면 E 로 대화
+const FAR = 6, STOP = 3, WAIT = 1.2; // FAR 보다 멀어진 채 WAIT 초가 지나면 따라가기 시작해 STOP 거리에서 멈춤
 
 function nameTag(text) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 112;
@@ -44,7 +45,7 @@ export async function createStaff({ scene, spot, gender, name }) {
 
   const H = HEIGHT[gender] / 100, pos = holder.position;
   const box = new THREE.Box3(), to = new THREE.Vector3(), fwd = new THREE.Vector3(), right = new THREE.Vector3(), goal = new THREE.Vector3(), vel = new THREE.Vector3(), wish = new THREE.Vector3(), before = new THREE.Vector3();
-  let near = false, moving = false, wasVisible = false;
+  let near = false, moving = false, wasVisible = false, following = false, lag = 0;
   const syncBox = () => box.min.set(pos.x - .35, 0, pos.z - .35) && box.max.set(pos.x + .35, H + .1, pos.z + .35);
   syncBox();
 
@@ -68,21 +69,28 @@ export async function createStaff({ scene, spot, gender, name }) {
      */
     update(dt, { playerPos, playerYaw, camera, visible, walking, talking, collide, bounds }) {
       holder.visible = visible;
-      if (!visible) { if (wasVisible) { pos.copy(spot.pos); avatar.root.rotation.y = spot.rotY; vel.set(0, 0, 0); syncBox(); } wasVisible = false; near = false; avatar.update(dt, 0); return; }
+      if (!visible) { if (wasVisible) { pos.copy(spot.pos); avatar.root.rotation.y = spot.rotY; vel.set(0, 0, 0); syncBox(); } wasVisible = false; following = false; lag = 0; near = false; avatar.update(dt, 0); return; }
       wasVisible = true;
       fwd.set(-Math.sin(playerYaw), 0, -Math.cos(playerYaw)); right.set(-fwd.z, 0, fwd.x);
       to.copy(pos).sub(playerPos).setY(0); const d = to.length();
       const ahead = to.dot(fwd), side = to.dot(right) >= 0 ? 1 : -1;
+      if (following) { if (d < STOP + .2) { following = false; lag = 0; } } else { lag = d > FAR ? lag + dt : 0; if (lag > WAIT) following = true; }
       if (talking) goal.copy(playerPos).addScaledVector(fwd, 2.2).addScaledVector(right, .45); // 손님 앞에서 마주 보기 (왼쪽 대화창에 안 가리게 살짝 오른쪽)
       else if (ahead > -.2 && d < 2.4 && Math.abs(to.dot(right)) < 1) goal.copy(playerPos).addScaledVector(right, side * 1.5).addScaledVector(fwd, -.6); // 정면을 막으면 옆으로 비킴
-      else if (d > 2.5 || moving) goal.copy(playerPos).addScaledVector(to.normalize(), 2).addScaledVector(fwd, ahead > 0 ? -.8 : 0); // 2m 뒤·옆으로 따라붙기
+      else if (following) goal.copy(playerPos).addScaledVector(to.normalize(), STOP); // 멀어졌을 때만 3m 거리까지 다가감
       else goal.copy(pos);
       goal.x = THREE.MathUtils.clamp(goal.x, bounds.minX, bounds.maxX); goal.z = THREE.MathUtils.clamp(goal.z, bounds.minZ, bounds.maxZ);
+      if (talking && Math.hypot(goal.x - playerPos.x, goal.z - playerPos.z) < 1.3) { // 손님이 벽을 보고 있어 앞자리가 없으면 지금 있는 쪽에서 1.8m 떨어져 섬 (손님과 겹치지 않게)
+        if (d > .05) goal.copy(playerPos).addScaledVector(to.setY(0).normalize(), 1.8); else goal.copy(playerPos).addScaledVector(fwd, -1.8);
+        goal.x = THREE.MathUtils.clamp(goal.x, bounds.minX, bounds.maxX); goal.z = THREE.MathUtils.clamp(goal.z, bounds.minZ, bounds.maxZ);
+      }
       wish.copy(goal).sub(pos).setY(0); const gd = wish.length();
       moving = gd > (moving ? .15 : .5);
-      const speed = moving ? Math.min(gd > 4 ? 3 : 1.5, gd * 2 + .3) : 0;
+      const speed = moving ? Math.min(talking ? (gd > 4 ? 3 : 1.5) : gd > 9 ? 2 : 1.2, gd * 2 + .3) : 0; // 따라올 땐 느긋하게, 불렀을 땐 빨리
       if (moving) wish.normalize().multiplyScalar(speed); else wish.set(0, 0, 0);
-      vel.lerp(wish, 1 - Math.exp(-dt * 6)); before.copy(pos); pos.addScaledVector(vel, dt); collide(pos); pos.y = 0;
+      vel.lerp(wish, 1 - Math.exp(-dt * 6)); before.copy(pos); pos.addScaledVector(vel, dt);
+      { const dx = pos.x - playerPos.x, dz = pos.z - playerPos.z, m = Math.hypot(dx, dz); if (m < 1) { if (m > .01) { pos.x = playerPos.x + dx / m; pos.z = playerPos.z + dz / m; } else pos.addScaledVector(right, 1); } } // 손님과 겹치지 않게 1m 는 떨어짐 (돌아서 지나감)
+      collide(pos); pos.y = 0;
       pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX, bounds.maxX); pos.z = THREE.MathUtils.clamp(pos.z, bounds.minZ, bounds.maxZ);
       const real = before.distanceTo(pos) / Math.max(dt, 1e-4);
       // 걸을 땐 가는 쪽, 서 있으면 손님 쪽을 봄

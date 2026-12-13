@@ -14,6 +14,7 @@ npm run dev            # http://localhost:5173
 API 에 인증이 없어서 기본은 내 컴퓨터에서만 열려요. 빌드 결과는 `npm run build && npm run preview` 로 확인합니다.
 
 ## 쇼핑 흐름
+0. **옷 가져오기**: 첫 화면이나 피팅룸의 `+ 옷 가져오기` 에서 사진(파일, 붙여넣기)이나 쇼핑몰 링크를 넣으면 옷만 오려 아바타에 입혀요. 자동으로 안 오려지면 직접 따라 그릴 수 있고, 로봇 접근을 막는 사이트는 사진을 저장해서 올려 주세요.
 1. **나 만들기**: 모델, 키, 체형, 피부색, 머리색을 고릅니다.
 2. **둘러보기**: 화면을 클릭하면 마우스로 시선을 돌려요. ESC 는 메뉴(다른 매장으로 이동, 피팅룸, 아바타 다시 만들기). 바닥 클릭 또는 WASD(이동), Shift(달리기), V(1인칭/3인칭).
 3. **집어 보기**: 상품을 클릭하면 상세가 열리고, 끌어서 돌리고 휠로 확대합니다. 색상과 사이즈를 고를 수 있어요.
@@ -42,7 +43,7 @@ API 에 인증이 없어서 기본은 내 컴퓨터에서만 열려요. 빌드 �
 - `src/garments.js` 실루엣·봉제선·주름에서 입체 의류를 만드는 모듈, `src/products.js` 상품 데이터와 모자·신발·가방
 - `src/realAvatar.js` 리깅 아바타: 몸에서 옷을 재단해 덧입히기, 사이즈별 핏, 피부톤·머리색·얼굴
 - `src/photoGarment.js`, `src/cutout.worker.js` 상품 사진에서 옷을 오려 입체 옷과 아바타 텍스처로 변환 (결과는 IndexedDB 에 보관)
-- `src/priceTags.js` 매장 가격표
+- `src/importer.js` 옷 가져오기 창, `src/priceTags.js` 매장 가격표
 - `src/geomUtil.js` 메쉬 자르기, 인스턴싱, 노이즈, `src/materials.js` 금속 패널·발광 천장·벽돌·천 재질
 - `src/fitting.js` AI 실사 피팅, `src/tryonCache.js` 피팅 결과 보관(브라우저), `src/manage.js` 상품 관리, `src/order.js` 쇼핑몰 주문 연결, `src/realMerch.js` 실제 상품 사진 진열
 - `server/api.js` 상품/이미지/AI 피팅 API (`dev`, `preview`, `start` 공통), `server/import.js` 상품 링크 읽기와 주소 안전 검사
