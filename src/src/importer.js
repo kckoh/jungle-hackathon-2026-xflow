@@ -59,8 +59,8 @@ export function createImporter({ onImported, toast } = {}) {
   pen.tabIndex = 0; pen.setAttribute('role', 'application'); pen.setAttribute('aria-label', '옷 가장자리 그리기. 방향키로 움직이고 Enter로 점을 찍고 Backspace로 되돌려요.'); wait.append(el('div', 'spinner'), waitText); wait.setAttribute('role', 'status');
   stage.append(photo, cutBox, pen, wait);
   const shots = el('div', 'im-shots'); shots.setAttribute('role', 'group'); shots.setAttribute('aria-label', '사진 고르기');
-  const tools = el('div', 'im-tools'), tDraw = el('button', 'line', '직접 따라 그리기'), tAuto = el('button', 'line', '자동으로 오리기'), tOther = el('button', 'line', '다른 옷'), pens = el('div', 'im-tools'), pDone = el('button', 'line im-done', '다 그렸어요'), pUndo = el('button', 'line', '되돌리기'), pRedo = el('button', 'line', '다시 실행'), pClear = el('button', 'line', '처음부터'), pCancel = el('button', 'line', '그만두기');
-  tools.append(tDraw, tAuto, tOther); pens.append(pDone, pUndo, pRedo, pClear, pCancel); work.append(stage, shots, tools, pens);
+  const tools = el('div', 'im-tools'), tDraw = el('button', 'line', '직접 따라 그리기'), tAuto = el('button', 'line', '자동으로 오리기'), tOther = el('button', 'line', '다른 옷'), tAI = el('button', 'line im-ai', 'AI로 단독컷 만들기'), pens = el('div', 'im-tools'), pDone = el('button', 'line im-done', '다 그렸어요'), pUndo = el('button', 'line', '되돌리기'), pRedo = el('button', 'line', '다시 실행'), pClear = el('button', 'line', '처음부터'), pCancel = el('button', 'line', '그만두기');
+  tools.append(tAI, tDraw, tAuto, tOther); tAI.title = '모델이 입은 사진이나 배경이 복잡한 사진을 흰 배경에 펼친 상품 사진으로 바꿔요 (OpenAI 로 사진을 보냄, 10~40초)'; pens.append(pDone, pUndo, pRedo, pClear, pCancel); work.append(stage, shots, tools, pens);
   const msg = el('p', 'im-msg'); msg.id = ids.msg; msg.setAttribute('role', 'status'); left.append(start, work, msg);
 
   // 정보
@@ -87,7 +87,7 @@ export function createImporter({ onImported, toast } = {}) {
   function sync() {
     const has = !!S.src; dlg.classList.toggle('im-empty', !has); start.hidden = has; work.hidden = !has; wait.hidden = !S.busy || !has; go.disabled = pick.disabled = S.busy; go.textContent = S.busy && !has ? '불러오는 중' : '불러오기';
     const out = !S.drawing && (S.cut === 'ok'); stage.classList.toggle('im-isout', out); photo.hidden = out; cutBox.hidden = !out; pen.hidden = !S.drawing; pens.hidden = !S.drawing; tools.hidden = S.drawing; shots.hidden = S.drawing || S.list.length < 2;
-    tDraw.textContent = S.outline ? '다시 그리기' : '직접 따라 그리기'; tAuto.hidden = !S.outline; for (const b of [tDraw, tAuto, tOther, ...shots.children]) b.disabled = S.busy;
+    tDraw.textContent = S.outline ? '다시 그리기' : '직접 따라 그리기'; tAuto.hidden = !S.outline; for (const b of [tAI, tDraw, tAuto, tOther, ...shots.children]) b.disabled = S.busy; tAI.hidden = !ai || !has || S.made?.has(S.src);
     fStyle.hidden = S.type !== 'top'; for (const f of [fType, fStyle, fOwn]) f.sync();
     submit.disabled = S.busy || S.drawing || !has || S.cut === 'fail';
     for (const b of shots.children) b.setAttribute('aria-pressed', b.dataset.src === S.src);
@@ -111,10 +111,25 @@ export function createImporter({ onImported, toast } = {}) {
       for (const x of imgs) if (/\.(avif|gif)$/i.test(x.s)) x.s = await store(toJpeg(x.im)); // AI 피팅이 읽을 수 있는 형식으로
       if (r !== run) return; imgs.sort((a, b) => (b.k > .85) - (a.k > .85) || a.i - b.i);
       S.list = imgs.map((x) => x.s); S.brand = j.brand || ''; S.link = j.link || u; S.type = j.type || null; S.style = j.style || 'tee'; name.value = j.name || ''; price.value = j.priceLabel || (j.price ? String(j.price) : '');
-      S.src = S.list[0]; shots.replaceChildren(...S.list.map((s, i) => { const b = el('button'), im = el('img'); im.src = s; im.alt = ''; b.dataset.src = s; b.setAttribute('aria-label', `사진 ${i + 1}`); b.onclick = () => { if (S.src === s || S.busy) return; run++; S.src = s; S.outline = null; strokes = []; undone = []; show(); }; b.append(im); return b; }));
+      S.src = S.list[0]; thumbs();
       await show();
     } catch (e) { if (r === run) { S.src = null; S.list = []; busy(); say(e instanceof TypeError ? '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.' : e.message, true); } }
   }
+  function thumbs() { // 고를 수 있는 사진들 (AI 가 만든 단독컷에는 표시)
+    shots.replaceChildren(...S.list.map((s, i) => { const b = el('button'), im = el('img'); im.src = s; im.alt = ''; b.dataset.src = s; if (S.made?.has(s)) b.classList.add('im-made'); b.setAttribute('aria-label', S.made?.has(s) ? `AI 단독컷 ${i + 1}` : `사진 ${i + 1}`); b.onclick = () => { if (S.src === s || S.busy) return; run++; S.src = s; S.outline = null; strokes = []; undone = []; show(); }; b.append(im); return b; }));
+  }
+  // ── AI 단독컷: 지금 사진을 서버가 OpenAI 로 보내 흰 배경에 펼친 상품 사진으로 바꿔 온다 ─────────────
+  let ai = false; fetch(withBrand('/api/status')).then((r) => r.json()).then((j) => { ai = !!j.openai; sync(); }).catch(() => {});
+  tAI.onclick = async () => {
+    if (S.busy || !S.src) return; const r = ++run, from = S.src; autoType(); busy('AI가 단독컷을 만드는 중 (10~40초)'); say('사진을 OpenAI 로 보내 펼친 상품 사진으로 바꾸는 중이에요.');
+    try {
+      const j = await post('/api/flatten', { image: from, type: S.type, name: name.value.trim() }, '단독컷을 만들지 못했어요. 다시 해 주세요.'); if (r !== run) return;
+      await loadImg(j.image); if (r !== run) return;
+      (S.made ||= new Set()).add(j.image); if (!S.list.length) S.list = [from]; if (!S.list.includes(j.image)) S.list.unshift(j.image);
+      S.src = j.image; S.outline = null; strokes = []; undone = []; thumbs(); await show();
+      if (S.src === j.image && S.cut === 'ok') say('AI가 만든 단독컷이에요. 무늬나 로고가 원본과 다르면 원본 사진을 다시 골라 주세요.');
+    } catch (e) { if (r === run) { busy(); say(e instanceof TypeError ? '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.' : e.message, true); } }
+  };
   async function show() { // 고른 사진을 무대에 올리고 바로 오려 본다
     autoType(); photo.src = S.src; await recut();
   }
@@ -131,7 +146,8 @@ export function createImporter({ onImported, toast } = {}) {
     if (r !== run) return; let node = null;
     try { const p = res?.ok && res.preview; if (typeof p === 'string') { node = await loadImg(p); } else if (p instanceof Element) node = p; else if (outline && (res === null || res.ok)) node = localCut(await loadImg(src)); } catch { /* 미리보기 없음 */ }
     if (r !== run) return; S.busy = false;
-    if (node) { node.classList.add('im-cut'); if (node.tagName === 'IMG') node.alt = '오려 낸 옷'; else { node.setAttribute('role', 'img'); node.setAttribute('aria-label', '오려 낸 옷'); } cutBox.replaceChildren(node); S.cut = 'ok'; say(outline ? '그린 선대로 오렸어요.' : '옷만 오렸어요. 모양이 이상하면 직접 따라 그려 주세요.'); }
+    if (res && !res.ok && !outline && ai && !S.made?.has(src)) { S.cut = 'fail'; say('배경이 복잡해서 자동으로 오리지 못했어요. \'AI로 단독컷 만들기\'를 누르거나 직접 따라 그려 주세요.', true); }
+    else if (node) { node.classList.add('im-cut'); if (node.tagName === 'IMG') node.alt = '오려 낸 옷'; else { node.setAttribute('role', 'img'); node.setAttribute('aria-label', '오려 낸 옷'); } cutBox.replaceChildren(node); S.cut = 'ok'; say(outline ? '그린 선대로 오렸어요.' : '옷만 오렸어요. 모양이 이상하면 직접 따라 그려 주세요.'); }
     else if (res && !res.ok) { S.cut = 'fail'; say(outline ? '그린 선으로 오리지 못했어요. 옷 전체를 한 바퀴 둘러 다시 그려 주세요.' : S.list.length > 1 ? '배경이 복잡해서 자동으로 오리지 못했어요. 다른 사진을 고르거나 직접 따라 그려 주세요.' : '배경이 복잡해서 자동으로 오리지 못했어요. 직접 따라 그려 주세요.', true); }
     sync();
   }
