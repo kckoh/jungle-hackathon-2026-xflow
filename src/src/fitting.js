@@ -1,22 +1,20 @@
 import * as THREE from 'three';
 import { priceText, buildDisplay } from './products.js';
-import { tryonKey, getTryon, putTryon, clearTryons } from './tryonCache.js';
+import { tryonKey, getTryon, putTryon, clearTryons, listTryons } from './tryonCache.js';
 
 // ── 피팅룸: 내 전신 사진 + 상품 사진 → AI 실사 합성 ─────────────────────
 const $ = (id) => document.getElementById(id);
-let personImage = null; // dataURL
-try { personImage = localStorage.getItem('nova.person') || null; } catch { /* 저장 불가 */ }
-// 기본 모델 사진: data/images/default-person.jpg 가 있으면 그 사진, 없으면 밝은 배경에서 찍은 내 3D 아바타
+// 기본 사진: public/fitting/default-person.jpg (정면 전신 사진). 못 불러오면 밝은 배경에서 찍은 내 3D 아바타
+const DEFAULT_PHOTO = '/fitting/default-person.jpg';
+const toDataUrl = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
 let defaultFile; // undefined: 아직 안 찾음, null: 없음
-async function defaultPerson(avatarPhoto) {
+async function defaultPhoto() {
   if (defaultFile === undefined) {
-    try {
-      const r = await fetch('/api/local-img/default-person.jpg');
-      defaultFile = r.ok ? await new Promise(async (res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(await r.blob()); }) : null;
-    } catch { defaultFile = null; }
+    try { const r = await fetch(DEFAULT_PHOTO); defaultFile = r.ok && /^image\//.test(r.headers.get('content-type') || '') ? await toDataUrl(await r.blob()) : null; } catch { defaultFile = null; }
   }
-  return defaultFile || avatarPhoto?.() || null;
+  return defaultFile;
 }
+const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del(k) { try { localStorage.removeItem(k); } catch { /* 없음 */ } } };
 
 /** 내 아바타를 밝은 회색 배경 앞에 세워 정면 전신 사진으로 (기본 모델 사진이 없을 때 사용) */
 export function snapshotAvatar(renderer, root, heightM, env = null, w = 768, h = 1152) {
@@ -82,91 +80,150 @@ export function snapshotProduct(renderer, p, size = 768, env = null) {
   return cv.toDataURL('image/png');
 }
 
-export function createFittingRoom({ renderer, proxied, env, onOpen, onClose, avatarPhoto }) {
-  let product = null, garmentDataUrl = null, busy = false, own = !!personImage; // own: 직접 올린 사진인지 (아니면 기본 모델)
+// ── 피팅룸 화면 ─────────────────────────────────────────────
+// 왼쪽: 입혀 볼 사진(기본 사진 / 내 3D 아바타 / 내가 올린 사진 / 앞에서 만든 결과)
+// 가운데: 3D 아바타, 그 아래 지금 입은 옷 목록 (누르면 실제 상품·모델 사진이 아바타 위로 올라옴)
+// 오른쪽: 만든 결과 기록. 결과는 다음 옷을 입힐 바탕이 되어 옷을 하나씩 겹쳐 입히거나 바꿔 입힐 수 있다.
+const TYPE_NAME = { top: '상의', pants: '하의', shoes: '신발', cap: '모자', bag: '가방' };
+const SRC_NAME = { default: '기본 사진', avatar: '내 3D 아바타', mine: '내가 올린 사진' };
+
+// 결과 PNG 는 커서, 다음 입히기에 보낼 때는 JPEG 로 줄인다
+function toJpeg(dataUrl, max = 1280) {
+  if (!/^data:image\/png/.test(dataUrl)) return Promise.resolve(dataUrl);
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => { const s = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .9)); };
+    img.onerror = () => res(dataUrl); img.src = dataUrl;
+  });
+}
+
+export function createFittingRoom({ renderer, proxied, env, onOpen, onClose, avatarPhoto, getWorn = () => [], takeOff, onMore }) {
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  // 바탕 사진: { src: 'default'|'avatar'|'mine'|'result', image, applied: { type: { id, name } }, key? }
+  let src = ls.get('nova.personSrc') || 'default', mine = ls.get('nova.person'), base = null, busy = false, history = [], viewing = null, shown = null;
+  if (src === 'mine' && !mine) src = 'default';
+  const garmentShots = new Map(); // 3D 데모 상품은 사진이 없어서 렌더링한 사진을 씀
+  const garmentOf = (p) => (p.image ? { garmentUrl: p.image } : { garmentImage: garmentShots.get(p.id) || (garmentShots.set(p.id, snapshotProduct(renderer, p, 768, env)), garmentShots.get(p.id)) });
   const big = $('fitBig'), [bigImg, bigActs] = big.children, [bigSave, bigClose] = bigActs.children;
   const showBig = (image) => { bigImg.src = image; bigSave.href = image; if (!big.open) big.showModal(); };
   bigClose.onclick = () => big.close(); big.addEventListener('click', (e) => { if (e.target === big || e.target === bigImg) big.close(); });
-  const useDefault = async () => { personImage = await defaultPerson(avatarPhoto); own = false; };
-  const request = () => ({ personImage, garmentUrl: product.image || undefined, garmentImage: garmentDataUrl || undefined, type: product.type, productName: product.name });
-  const goLabel = (again) => { $('fitGo').textContent = again ? '다시 만들기' : '이미지 만들기'; };
-  function showResult(image, saved) {
-    const img = document.createElement('img'), a = document.createElement('a'); img.src = image; img.alt = '피팅 결과'; img.title = '크게 보기'; img.style.cursor = 'zoom-in'; img.onclick = () => showBig(image); a.className = 'dl'; a.href = image; a.download = 'nova-tryon.png'; a.textContent = '저장';
-    $('fitResult').replaceChildren(img, a); if (saved) { const t = document.createElement('small'); t.className = 'saved'; t.textContent = '전에 만든 결과'; $('fitResult').append(t); }
-    goLabel(true);
+
+  async function sourceImage(kind) {
+    if (kind === 'mine' && mine) return mine;
+    if (kind === 'avatar') return avatarPhoto?.() || null;
+    return (await defaultPhoto()) || avatarPhoto?.() || null;
   }
-  // 이 사진 + 이 상품으로 전에 만든 결과가 있으면 바로 보여 준다
-  async function showSaved() {
-    const p = product; goLabel(false); $('fitResult').innerHTML = '<span>여기에 입어본 모습이 나와요</span>'; if (!personImage || !p || busy) return;
-    const key = tryonKey(request()), hit = await getTryon(key);
-    if (hit && product === p && !busy && personImage && tryonKey(request()) === key) showResult(hit, true);
+  async function useSource(kind) {
+    src = kind; ls.set('nova.personSrc', kind);
+    base = { src: kind, image: await sourceImage(kind), applied: {} };
+    render();
   }
-  const showPerson = () => {
-    if (personImage) { const i = document.createElement('img'); i.src = personImage; i.alt = '내 사진'; $('fitPerson').replaceChildren(i); }
-    else $('fitPerson').innerHTML = '<span>눌러서 전신 사진 올리기<br><small>정면, 몸 전체가 나오게</small></span>';
-    $('fitDefault').classList.toggle('on', !!personImage && !own); $('fitUpload').classList.toggle('on', !!personImage && own);
-  };
-  $('fitUpload').addEventListener('click', () => $('fitFile').click());
-  $('fitDefault').addEventListener('click', async () => { try { localStorage.removeItem('nova.person'); } catch { /* 없음 */ } await useDefault(); showPerson(); showSaved(); });
-  $('fitPerson').addEventListener('click', () => $('fitFile').click());
+  function useResult(h) { base = { src: 'result', image: h.image, applied: h.applied || {}, key: h.key }; viewing = h; render(); }
+
+  // 아직 바탕 사진에 입혀지지 않은 옷 (같은 종류의 다른 옷이 입혀져 있으면 바꿔 입힘)
+  const pending = () => getWorn().filter((p) => base?.applied[p.type]?.id !== p.id);
+
+  function renderPerson() {
+    const box = $('fitPerson');
+    if (base?.image) { const i = el('img'); i.src = base.image; i.alt = '입혀 볼 사진'; box.replaceChildren(i); }
+    else box.innerHTML = '<span>사진이 없어요<br><small>아래 사진 변경에서 골라 주세요</small></span>';
+    const names = Object.values(base?.applied || {}).map((a) => a.name);
+    $('fitBaseNote').textContent = base?.src === 'result' ? `만든 결과에 이어 입혀요${names.length ? ` · 입힌 옷: ${names.join(', ')}` : ''}` : SRC_NAME[base?.src] || '';
+    const opts = [['default', '기본 사진'], ['avatar', '3D 아바타'], ...(mine ? [['mine', '내 사진']] : [])];
+    $('fitPicker').replaceChildren(...opts.map(([k, n]) => { const b = el('button', base?.src === k ? 'on' : '', n); b.type = 'button'; b.onclick = () => { useSource(k); $('fitPicker').classList.add('hidden'); }; return b; }),
+      Object.assign(el('button', 'up', '사진 올리기'), { type: 'button', onclick: () => $('fitFile').click() }));
+  }
+  function renderStrip() {
+    const worn = getWorn(), strip = $('fitStrip');
+    const cards = worn.map((p) => {
+      const done = base?.applied[p.type]?.id === p.id, c = el('div', 'fit-card' + (shown?.id === p.id ? ' on' : '')), b = el('button', 'pick'), im = el('img');
+      im.src = p.image ? proxied(p.image) : garmentOf(p).garmentImage; im.alt = p.name; b.title = '상품 사진 보기';
+      b.append(im, el('b', '', p.name), el('small', done ? 'ok' : '', done ? '입힘' : `${TYPE_NAME[p.type] || ''} · 입힐 옷`)); b.onclick = () => (shown?.id === p.id ? hideShow() : showProduct(p));
+      const x = el('button', 'x', '×'); x.title = '벗기'; x.setAttribute('aria-label', `${p.name} 벗기`); x.onclick = () => { if (shown?.id === p.id) hideShow(); takeOff?.(p.type); render(); };
+      c.append(b, x); return c;
+    });
+    const more = el('button', 'fit-more'); more.append(el('i', '', '+'), el('span', '', '옷 더 고르기')); more.onclick = () => { close(true); onMore?.(); };
+    strip.replaceChildren(...(cards.length ? cards : [el('p', 'empty', '아직 입은 옷이 없어요')]), more);
+  }
+  function renderGo() {
+    const todo = pending(), go = $('fitGo');
+    go.disabled = busy || !base?.image || !todo.length;
+    go.textContent = busy ? '만드는 중… 수십 초 걸려요' : !getWorn().length ? '먼저 옷을 골라 주세요' : todo.length ? `${todo.length}벌 입혀서 이미지 만들기` : '모두 입혀졌어요';
+    $('fitPlan').textContent = todo.length && !busy ? `입힐 옷: ${todo.map((p) => p.name).join(', ')}` : '';
+  }
+  function renderResults() {
+    const box = $('fitResult'), h = viewing;
+    if (h) {
+      const img = el('img'), a = el('a', 'dl', '저장'); img.src = h.image; img.alt = '입어본 모습'; img.title = '크게 보기'; img.style.cursor = 'zoom-in'; img.onclick = () => showBig(h.image); a.href = h.image; a.download = 'xflow-tryon.png';
+      box.replaceChildren(img, a);
+      $('fitResultNote').textContent = '입힌 옷: ' + Object.values(h.applied || {}).map((x) => x.name).join(', ');
+    } else if (!busy) { box.innerHTML = '<span>여기에 입어본 모습이 나와요</span>'; $('fitResultNote').textContent = ''; }
+    $('fitUseResult').classList.toggle('hidden', !h || base?.key === h.key);
+    $('fitHistory').replaceChildren(...history.map((x) => { const b = el('button', x.key === h?.key ? 'on' : ''), im = el('img'); im.src = x.image; im.alt = '만든 결과'; b.title = Object.values(x.applied || {}).map((y) => y.name).join(', '); b.append(im); if (x.key === base?.key) b.append(el('small', '', '바탕')); b.onclick = () => { viewing = x; renderResults(); }; return b; }));
+    $('fitHistLbl').classList.toggle('hidden', !history.length);
+  }
+  const render = () => { renderPerson(); renderStrip(); renderGo(); renderResults(); };
+
+  // 가운데: 상품 사진 / 모델 착용 사진을 아바타 위로 올려서 보여 준다
+  function showProduct(p) {
+    shown = p;
+    const shots = [...(p.modelImages || []), p.image, ...(p.gallery || [])].filter((u, i, a) => u && a.indexOf(u) === i).slice(0, 10);
+    const first = shots[0] ? proxied(shots[0]) : garmentOf(p).garmentImage;
+    $('fitShowImg').src = first; $('fitShowImg').alt = p.name;
+    $('fitShowThumbs').replaceChildren(...shots.map((u) => { const im = el('img'); im.src = proxied(u); im.alt = ''; im.onclick = () => { $('fitShowImg').src = im.src; }; return im; }));
+    $('fitShowName').textContent = p.name + (p.colorName ? ` · ${p.colorName}` : '');
+    $('fitShowPrice').textContent = priceText(p); $('fitShowMall').textContent = p.mallName ? `${p.mallName}에서 판매 중` : '';
+    $('fitBuy').classList.toggle('hidden', !/^https?:\/\//i.test(p.link || ''));
+    $('fitShow').classList.add('on'); renderStrip();
+  }
+  function hideShow() { shown = null; $('fitShow').classList.remove('on'); renderStrip(); }
+  $('fitShowClose').addEventListener('click', hideShow);
+  $('fitBuy').addEventListener('click', () => { if (/^https?:\/\//i.test(shown?.link || '')) window.open(shown.link, '_blank', 'noopener'); });
+
+  $('fitChange').addEventListener('click', () => $('fitPicker').classList.toggle('hidden'));
   $('fitFile').addEventListener('change', async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    $('fitPerson').innerHTML = '<div class="spinner"></div>';
-    try { personImage = await downscale(f); own = true; e.target.value = ''; } catch (err) { $('fitPerson').textContent = '사진을 읽지 못했어요: ' + (err.message || err); return; }
-    try { localStorage.setItem('nova.person', personImage); } catch { /* 용량 초과 시 메모리에만 */ }
-    showPerson(); showSaved();
+    $('fitPerson').innerHTML = '<div class="spinner"></div>'; $('fitPicker').classList.add('hidden');
+    try { mine = await downscale(f); e.target.value = ''; } catch (err) { $('fitPerson').textContent = '사진을 읽지 못했어요: ' + (err.message || err); return; }
+    ls.set('nova.person', mine); useSource('mine');
   });
-  $('fitForget').addEventListener('click', async () => { try { localStorage.removeItem('nova.person'); } catch { /* 없음 */ } clearTryons(); await useDefault(); showPerson(); showSaved(); });
-  $('fitClose').addEventListener('click', close);
-  $('fitBuy').addEventListener('click', () => { if (/^https?:\/\//i.test(product?.link || '')) window.open(product.link, '_blank', 'noopener'); });
+  $('fitUseResult').addEventListener('click', () => { if (viewing) useResult(viewing); });
+  $('fitForget').addEventListener('click', async () => { ls.del('nova.person'); ls.del('nova.personSrc'); mine = null; await clearTryons(); history = []; viewing = null; await useSource('default'); });
+  $('fitClose').addEventListener('click', () => close(true));
   $('fitGo').addEventListener('click', generate);
 
-  async function open(p, person = null) {
-    product = p; if (person) { personImage = person; own = true; } // 피팅룸에서 쓰던 사진을 이어서 사용
-    if (!personImage || !own) await useDefault(); // 기본 모델은 열 때마다 지금 아바타 모습으로
-    garmentDataUrl = p.image ? null : snapshotProduct(renderer, p, 768, env);
-    $('fitProdImg').src = p.image ? proxied(p.image) : garmentDataUrl;
-    $('fitProdName').textContent = p.name + (p.colorName ? ` · ${p.colorName}` : '');
-    $('fitProdPrice').textContent = priceText(p);
-    $('fitProdMall').textContent = p.mallName ? `${p.mallName}에서 판매 중` : '';
-    // 모델 착용 사진은 크게, 나머지 사진은 썸네일(클릭하면 큰 칸에 표시)
-    const models = p.modelImages || [];
-    $('fitModelBox').classList.toggle('hidden', !models.length); $('fitProdImg').parentElement.classList.toggle('prod', !!models.length); $('fitMidLbl').textContent = models.length ? '모델 착용' : '상품';
-    if (models.length) $('fitModelImg').src = proxied(models[0]);
-    const strip = $('fitGallery'); strip.replaceChildren();
-    for (const u of [...models, ...(p.gallery || []).filter((x) => !models.includes(x))].slice(0, 8)) {
-      const im = document.createElement('img'); im.src = proxied(u);
-      im.onclick = () => { $(models.includes(u) ? 'fitModelImg' : 'fitProdImg').src = proxied(u); };
-      strip.append(im);
-    }
-    $('fitBuy').disabled = !p.link;
-    showPerson(); await showSaved();
+  async function open() {
+    history = await listTryons();
+    if (!base) await useSource(src); else if (base.src === 'avatar') await useSource('avatar'); // 3D 아바타는 열 때마다 지금 모습으로
+    hideShow(); render();
     $('fitting').classList.remove('hidden');
     onOpen?.();
   }
-  function close() { if (big.open) big.close(); $('fitting').classList.add('hidden'); onClose?.(); }
+  /** ESC: 올라온 상품 사진이 있으면 그것부터 내린다 */
+  function close(force = false) {
+    if (!force && shown) return hideShow();
+    if (big.open) big.close(); $('fitPicker').classList.add('hidden'); $('fitting').classList.add('hidden'); onClose?.();
+  }
 
-  // 만들기 버튼: 저장된 결과가 화면에 있으면 새로 만들고(다시 만들기), 없으면 저장된 것부터 찾는다
+  // 아직 안 입힌 옷을 바탕 사진 위에 한 번에 입힌다. 결과는 기록에 남고 다음 바탕이 된다.
   async function generate() {
-    if (busy) return;
-    if (!personImage) { $('fitResult').innerHTML = '<span>먼저 왼쪽에 전신 사진을 올려주세요</span>'; return; }
-    const body = request(), key = tryonKey(body), p = product, again = $('fitGo').textContent === '다시 만들기';
-    if (!again) { const hit = await getTryon(key); if (hit) return showResult(hit, true); }
-    busy = true; $('fitGo').disabled = true; $('fitGo').textContent = '만드는 중… 수십 초 걸려요';
-    $('fitResult').innerHTML = '<div class="spinner"></div>';
-    let ok = false;
+    const todo = pending(); if (busy || !base?.image || !todo.length) return;
+    const from = base, garments = todo.map((p) => ({ ...garmentOf(p), type: p.type, productName: p.name }));
+    const key = tryonKey({ personImage: from.image, garmentUrl: todo.map((p) => p.id).sort().join('+'), type: 'set' });
+    const applied = { ...from.applied }; for (const p of todo) applied[p.type] = { id: p.id, name: p.name };
+    const finish = (image) => { const h = { key, image, applied, t: Date.now() }; history = [h, ...history.filter((x) => x.key !== key)]; useResult(h); return h; };
+    const hit = await getTryon(key);
+    if (hit) { await putTryon(key, hit, { applied }); finish(hit); return; }
+    busy = true; viewing = null; renderGo(); $('fitResult').innerHTML = '<div class="spinner"></div>'; $('fitResultNote').textContent = `${todo.map((p) => p.name).join(', ')} 입히는 중`;
     try {
-      const r = await fetch('/api/tryon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const j = await r.json();
+      const r = await fetch('/api/tryon', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ personImage: await toJpeg(from.image), garments }) });
+      const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || r.status);
-      await putTryon(key, j.image); // 도중에 다른 상품을 열었어도 결과는 보관
-      if (product === p) { showResult(j.image, false); ok = true; if (!$('fitting').classList.contains('hidden')) showBig(j.image); } // 만든 사진은 바로 크게
+      await putTryon(key, j.image, { applied });
+      busy = false; finish(j.image);
     } catch (e) {
-      if (product === p) { const sp = document.createElement('span'); sp.className = 'err'; sp.textContent = '생성 실패: ' + String(e.message || e); $('fitResult').replaceChildren(sp); }
-    } finally {
-      busy = false; $('fitGo').disabled = false;
-      if (product !== p) showSaved(); else if (!ok) goLabel(again);
+      busy = false; render(); const sp = el('span', 'err', '생성 실패: ' + String(e.message || e)); $('fitResult').replaceChildren(sp);
     }
   }
-  return { open, close, get isOpen() { return !$('fitting').classList.contains('hidden'); } };
+  return { open, close, refresh: () => { if (!$('fitting').classList.contains('hidden')) render(); }, get isOpen() { return !$('fitting').classList.contains('hidden'); } };
 }

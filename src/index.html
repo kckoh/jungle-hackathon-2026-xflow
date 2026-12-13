@@ -81,21 +81,41 @@
     </div>
   </div>
 
-  <!-- AI 실사 피팅 -->
+  <!-- AI 실사 피팅: 왼쪽 사진 고르기 · 가운데 3D 아바타와 입은 옷 · 오른쪽 만든 결과 -->
   <div id="fitting" class="overlay hidden">
-    <div class="panel">
-      <button class="close" id="fitClose">닫기</button><h2>내 사진에 입혀 보기</h2>
-      <div class="fit-cols">
-        <div><div class="lbl">내 전신 사진</div><div id="fitPerson" class="fit-box click"></div><input id="fitFile" type="file" accept="image/*,.heic" hidden>
-          <div class="row2 pick"><button id="fitDefault" class="line">기본 모델</button><button id="fitUpload" class="line">내 사진 올리기</button></div></div>
-        <div><div class="lbl" id="fitMidLbl">모델 착용</div><div id="fitModelBox" class="fit-box model"><img id="fitModelImg" alt="모델 착용"></div><div class="fit-box prod"><img id="fitProdImg" alt="상품"></div><div id="fitGallery"></div>
-          <p id="fitProdName"></p><p id="fitProdPrice" class="price"></p><p id="fitProdMall" class="note"></p></div>
-        <div><div class="lbl">입어본 모습</div><div id="fitResult" class="fit-box"></div></div>
+    <aside class="fit-side fit-left">
+      <h2>내 사진에 입혀 보기</h2>
+      <div class="lbl">입혀 볼 사진</div>
+      <div id="fitPerson" class="fit-box"></div>
+      <p id="fitBaseNote" class="note"></p>
+      <button id="fitChange" class="text" type="button">사진 변경</button>
+      <div id="fitPicker" class="fit-picker hidden"></div>
+      <input id="fitFile" type="file" accept="image/*,.heic" hidden>
+      <div class="fit-foot">
+        <button id="fitGo" class="primary">이미지 만들기</button><p id="fitPlan" class="note"></p>
+        <p id="fitKey" class="note err hidden">이미지를 만들려면 OpenAI 키가 필요해요. src/.env 에 OPENAI_API_KEY 를 넣고 서버를 다시 켜 주세요.</p>
+        <p class="note"><button id="fitForget" class="text">저장된 사진과 결과 지우기</button></p>
       </div>
-      <div class="row2"><button id="fitGo" class="primary">이미지 만들기</button><button id="fitBuy" class="line">판매 페이지 열기</button></div>
-      <p id="fitKey" class="note err hidden">이미지를 만들려면 OpenAI 키가 필요해요. src/.env 에 OPENAI_API_KEY 를 넣고 서버를 다시 켜 주세요.</p>
-      <p class="note">만들기를 누르면 전신 사진과 상품 사진이 OpenAI로 전송돼요. AI 이미지라 실제 핏과 색은 다를 수 있어요. 전신 사진과 만든 결과는 다시 쓰도록 이 브라우저에만 저장돼요. 같은 사진과 상품이면 새로 만들지 않고 저장된 결과를 보여 줘요. <button id="fitForget" class="text">저장된 사진과 결과 지우기</button></p>
+    </aside>
+    <div class="fit-mid">
+      <div id="fitShow" class="fit-show">
+        <button id="fitShowClose" class="close" type="button">닫기</button>
+        <div class="fit-show-img"><img id="fitShowImg" alt=""></div>
+        <div id="fitShowThumbs"></div>
+        <p id="fitShowName"></p><p id="fitShowPrice" class="price"></p><p id="fitShowMall" class="note"></p>
+        <button id="fitBuy" class="line">판매 페이지 열기</button>
+      </div>
+      <div id="fitStrip"></div>
     </div>
+    <aside class="fit-side fit-right">
+      <button class="close" id="fitClose">닫기</button>
+      <div class="lbl">입어본 모습</div>
+      <div id="fitResult" class="fit-box"></div>
+      <p id="fitResultNote" class="note"></p>
+      <button id="fitUseResult" class="line hidden">이 사진에 이어 입히기</button>
+      <div id="fitHistLbl" class="lbl hidden">만든 결과</div>
+      <div id="fitHistory"></div>
+    </aside>
   </div>
 
   <dialog id="fitBig"><img alt="입어본 모습"><div class="acts"><a class="primary" download="xflow-tryon.png">저장</a><button class="line" type="button">닫기</button></div></dialog>

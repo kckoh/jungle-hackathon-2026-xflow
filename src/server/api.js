@@ -313,36 +313,44 @@ async function handleDeleteProduct(res, pathname, storage, brand) {
   return sendJson(res, 200, { ok: true });
 }
 
+// 상품 사진 하나 불러오기 (dataURL, 이 서버에 올린 사진, 허용된 쇼핑몰 주소)
+async function loadGarment(g, storage) {
+  if (g.garmentImage) return dataUrlToBuffer(g.garmentImage);
+  const localName = localImgName(g.garmentUrl);
+  if (localName) {
+    const img = await storage.getImage(localName);
+    if (!img) throw Object.assign(new Error('상품 이미지를 찾을 수 없어요'), { status: 404 });
+    return { type: img.contentType, buf: img.buf };
+  }
+  const u = new URL(g.garmentUrl);
+  if (u.protocol !== 'https:' || !IMG_HOSTS.test(u.hostname)) throw Object.assign(new Error('garment host not allowed'), { status: 400 });
+  const r = await fetch(u, { redirect: 'error' });
+  if (!r.ok) throw Object.assign(new Error('상품 사진을 불러오지 못했어요'), { status: 502 });
+  return { type: r.headers.get('content-type') || 'image/jpeg', buf: Buffer.from(await r.arrayBuffer()) };
+}
+
+// 피팅: 사람 사진 1장 + 상품 사진 1~4장 → 그 옷들을 입은 같은 사람 사진.
+// 사람 사진이 앞에서 만든 결과여도 되므로, 이미 입혀 둔 옷은 그대로 두고 이번 옷만 바꾼다(겹쳐 입히기).
 async function handleTryOn(req, res, env, storage) {
   if (!env.OPENAI_API_KEY) return sendJson(res, 501, { error: 'OPENAI_API_KEY 환경변수가 없어요' });
   const body = await readJson(req);
   const person = dataUrlToBuffer(body.personImage);
+  const list = (Array.isArray(body.garments) && body.garments.length ? body.garments : [body]).slice(0, 4);
 
-  let garment;
-  const localName = localImgName(body.garmentUrl);
-  if (body.garmentImage) {
-    garment = dataUrlToBuffer(body.garmentImage);
-  } else if (localName) {
-    const img = await storage.getImage(localName);
-    if (!img) return sendJson(res, 404, { error: '상품 이미지를 찾을 수 없어요' });
-    garment = { type: img.contentType, buf: img.buf };
-  } else {
-    const g = new URL(body.garmentUrl);
-    if (g.protocol !== 'https:' || !IMG_HOSTS.test(g.hostname)) return sendJson(res, 400, { error: 'garment host not allowed' });
-    const r = await fetch(g, { redirect: 'error' });
-    if (!r.ok) return sendJson(res, 502, { error: '상품 사진을 불러오지 못했어요' });
-    garment = { type: r.headers.get('content-type') || 'image/jpeg', buf: Buffer.from(await r.arrayBuffer()) };
-  }
+  let garments;
+  try { garments = await Promise.all(list.map((g) => loadGarment(g, storage))); }
+  catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
 
-  const region = REGION[body.type] || 'garment';
+  const items = list.map((g, i) => `image ${i + 2} is an e-commerce product photo of a ${REGION[g.type] || 'garment'}${g.productName ? ` ("${g.productName}")` : ''}`);
+  const regions = [...new Set(list.map((g) => REGION[g.type] || 'garment'))].join(', ');
   const prompt = [
     'Virtual try-on.',
-    'Image 1 is a photo of a real person. Image 2 is an e-commerce product photo of a ' + region + (body.productName ? ` ("${body.productName}")` : '') + '.',
-    'Create a photorealistic photo of the SAME person from image 1 wearing the exact ' + region + ' from image 2.',
+    'Image 1 is a photo of a real person.', items.join('; ') + '.',
+    `Create a photorealistic photo of the SAME person from image 1 wearing the exact product${list.length > 1 ? 's' : ''} from image${list.length > 1 ? 's 2-' + (list.length + 1) : ' 2'}.`,
     'Keep the person\'s face, identity, skin tone, hair, body shape, pose, camera angle and background exactly as in image 1.',
-    'Reproduce the product faithfully: same color, pattern, logo and print placement, material, and design details.',
+    'Reproduce each product faithfully: same color, pattern, logo and print placement, material, and design details.',
     'Natural fit for this person\'s body, realistic fabric folds, shadows and lighting matching image 1.',
-    'Only replace the ' + region + '; leave every other clothing item unchanged. No text overlays.',
+    `Only replace the ${regions}; leave every other clothing item exactly as it is in image 1. No text overlays.`,
   ].join(' ');
 
   const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
@@ -350,7 +358,7 @@ async function handleTryOn(req, res, env, storage) {
     model: env.OPENAI_IMAGE_MODEL || 'gpt-image-2',
     image: [
       await toFile(person.buf, 'person.' + extFromType(person.type), { type: person.type }),
-      await toFile(garment.buf, 'garment.' + extFromType(garment.type), { type: garment.type }),
+      ...await Promise.all(garments.map((g, i) => toFile(g.buf, `garment${i + 1}.` + extFromType(g.type), { type: g.type }))),
     ],
     prompt,
     size: '1024x1536',

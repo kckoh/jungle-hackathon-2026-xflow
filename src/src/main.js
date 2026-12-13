@@ -60,7 +60,7 @@ const stageCam = new THREE.PerspectiveCamera(28, 1, 0.01, 20), turn = new THREE.
 const veil = new THREE.Scene(), veilCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), veilMat = new THREE.MeshBasicMaterial({ color: 0xf1f4f7, transparent: true, opacity: 0, depthTest: false, toneMapped: false }); veil.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), veilMat));
 
 const isFittingOpen = () => !$('fitting').classList.contains('hidden');
-const targetPanelW = () => (innerWidth <= 820 ? 0 : isFittingOpen() ? ($('fitting').firstElementChild.offsetWidth || Math.min(780, Math.max(500, innerWidth * .56))) : 392);
+const targetPanelW = () => (innerWidth <= 820 ? 0 : isFittingOpen() ? 0 : 392); // 피팅룸은 양옆 패널 폭이 같아서 아바타가 화면 가운데
 let curPanelW = innerWidth > 820 ? 392 : 0;
 const panelW = () => curPanelW, panelH = () => (innerWidth > 820 ? 0 : innerHeight * .56);
 function resize() {
@@ -278,8 +278,9 @@ $('pModel').addEventListener('click', () => { $('photoView').firstElementChild.s
 $('photoView').addEventListener('click', () => $('photoView').close());
 $('pTry').addEventListener('click', () => { const p = state.product; if (!p) return; const s = state.size, back = state.back; tryOn(p, s); state.mode = returnTo === 'fit' ? 'fit' : state.mode; setMode('fit'); if (back) state.back = back; });
 $('pAdd').addEventListener('click', () => { addToCart(state.product, state.size); });
-$('pReal').addEventListener('click', () => fitting.open(state.product));
-$('fitReal').addEventListener('click', () => { const p = player.worn[closet] || TYPES.map(([t]) => player.worn[t]).find(Boolean); if (p) fitting.open(p); });
+$('pReal').addEventListener('click', () => { const p = state.product; if (!p) return; tryOn(p, state.size); const back = state.back; setMode('fit'); if (back) state.back = back; openFitting(); }); // 지금 입은 옷에 이 상품을 더해서 피팅룸으로
+$('fitReal').addEventListener('click', () => openFitting());
+function openFitting() { fitting.open(); }
 $('pLink').addEventListener('click', () => openLink(state.product));
 function openLink(p) { if (/^https?:\/\//i.test(p?.link || '')) window.open(p.link, '_blank', 'noopener'); }
 
@@ -361,6 +362,7 @@ const fitting = createFittingRoom({
   renderer, proxied, env: studioEnv, avatarPhoto: () => (player ? snapshotAvatar(renderer, player.root, player.heightCm / 100, studioEnv) : null),
   onOpen() { unlockPointer(); document.body.classList.add('fitting-open'); updateHelp(); },
   onClose() { document.body.classList.remove('fitting-open'); updateHelp(); },
+  getWorn: () => TYPES.map(([t]) => player?.worn[t]).filter(Boolean), takeOff: (t) => { player.takeOff(t); renderFit(); }, onMore: () => { if (state.mode !== 'fit') setMode('fit'); renderFit(); },
 }); initManage();
 
 // ── 이동 / 카메라 ─────────────────────────────
