@@ -254,20 +254,14 @@ async function handleCreateProduct(req, res, env, storage, { safeFetch, candidat
     mine: b.mine === true || undefined,
   };
 
-  const c = await storage.readCatalog(brand.catalogFile);
-  c.products = c.products || [];
-  c.products.push(product);
-  await storage.writeCatalog(c, brand.catalogFile);
+  await storage.updateCatalog(brand.catalogFile, (c) => { (c.products ||= []).push(product); });
   if (cand) candidates.drop(cand);
   return sendJson(res, 200, { ...product, product: toProduct(product) });
 }
 
 async function handleDeleteProduct(res, pathname, storage, brand) {
   const id = decodeURIComponent(pathname.split('/').pop());
-  const c = await storage.readCatalog(brand.catalogFile);
-  const p = (c.products || []).find((x) => x.id === id);
-  c.products = (c.products || []).filter((x) => x.id !== id);
-  await storage.writeCatalog(c, brand.catalogFile);
+  const p = await storage.updateCatalog(brand.catalogFile, (c) => { const hit = (c.products || []).find((x) => x.id === id); c.products = (c.products || []).filter((x) => x.id !== id); return hit; });
   const name = p && localImgName(p.image);
   if (name) await storage.deleteImage(name);
   return sendJson(res, 200, { ok: true });

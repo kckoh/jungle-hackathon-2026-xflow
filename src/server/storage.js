@@ -8,6 +8,7 @@ import { getConfig } from './config.js';
 
 // 브랜드별 상품 목록 파일 이름 (server/brands.js 의 catalogFile). 기본은 기존 catalog.json
 const DEFAULT_CATALOG = 'catalog.json';
+const RETRIES = 4; // S3 요청 재시도 횟수 (약 0.4 → 0.8 → 1.6 → 3.2초 간격)
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -35,7 +36,7 @@ function createS3Client({ endpoint, bucket, accessKeyId, secretAccessKey, region
     return new URL(`${endpoint}/${encodeURIComponent(bucket)}/${encodedKey}`);
   }
 
-  async function request(method, key, body = null, extraHeaders = {}) {
+  async function send(method, key, body = null, extraHeaders = {}) {
     const url = buildUrl(fullKey(key));
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
@@ -81,7 +82,38 @@ function createS3Client({ endpoint, bucket, accessKeyId, secretAccessKey, region
     return fetch(url, { method, headers, body });
   }
 
+  // 저장소가 "요청을 줄여 달라"(SlowDown, 429/503)거나 잠깐 오류(500/502/504)를 내면 조금씩 더 기다렸다가 다시 시도
+  // (요청마다 시각으로 새로 서명하므로 그대로 다시 보내면 됨)
+  async function request(method, key, body = null, extraHeaders = {}) {
+    let res, wait = 400;
+    for (let i = 0; ; i++) {
+      try { res = await send(method, key, body, extraHeaders); } catch (e) { if (i >= RETRIES) throw e; res = null; }
+      if (res && ![429, 500, 502, 503, 504].includes(res.status)) return res;
+      if (i >= RETRIES) return res;
+      await res?.arrayBuffer().catch(() => {});
+      const after = Number(res?.headers.get('retry-after')) * 1000;
+      await new Promise((r) => setTimeout(r, Math.min(8000, after > 0 ? after : wait * (0.75 + Math.random() / 2))));
+      wait *= 2;
+    }
+  }
+
   return { request };
+}
+
+/** 같은 상품 목록 파일을 읽고 고쳐 쓰는 일을 한 번에 하나씩만 (동시에 추가하면 서로 덮어쓰거나 저장소가 요청을 거절함) */
+function withUpdate(store) {
+  const tail = new Map(); // file → 앞선 작업
+  store.updateCatalog = (file, change) => {
+    const run = (tail.get(file) || Promise.resolve()).catch(() => {}).then(async () => {
+      const data = await store.readCatalog(file, true);
+      const out = await change(data);
+      await store.writeCatalog(data, file);
+      return out;
+    });
+    tail.set(file, run);
+    return run;
+  };
+  return store;
 }
 
 export function createStorage(env = process.env) {
@@ -96,9 +128,9 @@ export function createStorage(env = process.env) {
     const catalogCache = new Map(); // file → { data, exists, t }
     const CATALOG_TTL_MS = 15_000;
 
-    async function loadCatalog(file) {
+    async function loadCatalog(file, fresh = false) {
       const hit = catalogCache.get(file);
-      if (hit && Date.now() - hit.t < CATALOG_TTL_MS) return hit;
+      if (!fresh && hit && Date.now() - hit.t < CATALOG_TTL_MS) return hit;
       const res = await s3.request('GET', file);
       let entry;
       if (res.status === 404) {
@@ -111,14 +143,14 @@ export function createStorage(env = process.env) {
       return entry;
     }
 
-    return {
+    return withUpdate({
       isRemote: true,
       mode: 's3',
       async hasCatalog(file = DEFAULT_CATALOG) {
         return (await loadCatalog(file)).exists;
       },
-      async readCatalog(file = DEFAULT_CATALOG) {
-        const { data } = await loadCatalog(file);
+      async readCatalog(file = DEFAULT_CATALOG, fresh = false) { // fresh: 고쳐 쓰기 직전엔 캐시 말고 저장소의 최신본
+        const { data } = await loadCatalog(file, fresh);
         return structuredClone(data);
       },
       async writeCatalog(data, file = DEFAULT_CATALOG) {
@@ -126,7 +158,7 @@ export function createStorage(env = process.env) {
         const res = await s3.request('PUT', file, body, {
           'Content-Type': 'application/json; charset=utf-8',
         });
-        if (!res.ok) throw new Error(`S3 ${file} 저장 실패 (${res.status}): ${await res.text()}`);
+        if (!res.ok) { const text = await res.text(); console.error(`[nova] S3 ${file} 저장 실패 (${res.status}): ${text.slice(0, 300)}`); throw new Error(/SlowDown|reduce your request rate/i.test(text) || res.status === 429 || res.status === 503 ? '저장소가 잠시 바빠요. 몇 초 뒤에 다시 해 주세요.' : `S3 ${file} 저장 실패 (${res.status})`); }
         catalogCache.set(file, { data: structuredClone(data), exists: true, t: Date.now() });
       },
       async putImage(filename, buf, contentType) {
@@ -150,13 +182,13 @@ export function createStorage(env = process.env) {
           throw new Error(`S3 이미지 삭제 실패 (${res.status})`);
         }
       },
-    };
+    });
   }
 
   const catalogPath = (file) => path.join(cfg.dataDir, file);
   const imgDir = path.join(cfg.dataDir, 'images');
 
-  return {
+  return withUpdate({
     isRemote: false,
     mode: 'local',
     async hasCatalog(file = DEFAULT_CATALOG) {
@@ -183,5 +215,5 @@ export function createStorage(env = process.env) {
       const f = path.join(imgDir, filename);
       if (fs.existsSync(f)) fs.unlinkSync(f);
     },
-  };
+  });
 }
