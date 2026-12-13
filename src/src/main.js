@@ -304,8 +304,8 @@ function renderFit() {
   $('closetTabs').replaceChildren(...[...TYPES, ['mine', '가져온 옷']].filter(([t]) => have.has(t)).map(([t, n]) => { const b = el('button', t === closet ? 'on' : '', n); b.onclick = () => { closet = t; renderFit(); }; return b; }));
   const tiles = all.filter((p) => (closet === 'mine' ? isMine(p) : p.type === closet)).map((p) => { const b = el('button', player.worn[p.type]?.id === p.id ? 'on' : ''), im = el('img'); im.src = thumb(p); im.alt = `${p.name} ${p.colorName || ''}`; b.title = im.alt; b.append(im, el('span', '', p.price ? won(p.price) : '가격 미정')); b.onclick = () => { tryOn(p, recommended(p)); renderFit(); }; return b; });
   if (stocking) { tiles.length = 0; const m = el('p', '', '옷을 진열하는 중이에요'); m.id = 'closetMsg'; tiles.push(m); }
-  const add = el('button', 'add'); add.append(el('i', '', '+'), el('span', '', '옷 가져오기')); add.onclick = importClothes;
-  const keep = $('closetList').scrollLeft; $('closetList').replaceChildren(add, ...tiles); $('closetList').scrollLeft = keep;
+  const keep = $('closetList').scrollLeft; const add = el('button', 'add'); add.append(el('i', '', '+'), el('span', '', '옷 가져오기')); add.onclick = importClothes;
+  $('closetList').replaceChildren(add, ...tiles); $('closetList').scrollLeft = keep;
 }
 $('fitAdd').addEventListener('click', () => { const worn = Object.values(player.worn).filter(Boolean); worn.forEach((p) => addToCart(p, sizeWorn[p.type] ?? recommended(p), true)); toast(`${worn.length}개를 장바구니에 담았어요`); });
 
@@ -346,7 +346,7 @@ async function useStaff() {
 }
 const staffAt = (x, y) => { if (!staff?.holder.visible) return null; ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); const d = staff.hit(ray.ray); return d != null && d < 7.5 ? d : null; };
 
-// ── 옷 가져오기 (처음 쓸 때 불러옴): 사진이나 쇼핑몰 링크 → 아바타가 바로 입어 봄 ─────────────────────────────
+// ── 옷 가져오기 (처음 쓸 때 불러옴) ─────────────────────────────
 let importer = null, stocking = true;
 $('startImport').addEventListener('click', importClothes);
 async function importClothes() {
