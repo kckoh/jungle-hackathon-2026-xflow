@@ -204,6 +204,52 @@ async function handleImport(req, res, env, { safeFetch, candidates }) {
   return sendJson(res, 200, await importProduct(b.url, { safeFetch, candidates, usdRate: Number(env.USD_TO_KRW || 1400) }));
 }
 
+// ── 단독컷 만들기: 모델 착용컷·배경이 복잡한 사진 → 흰 배경에 펼쳐 놓은 상품 사진 (OpenAI 이미지 편집) ─────────────
+// 매장은 사진에서 옷을 오려 아바타에 입히는데, 정면으로 펼친 단독컷이어야 모양과 무늬가 제대로 나온다
+const FLAT_POSE = {
+  top: 'laid flat, front side up, upright and symmetric, collar at the top; both sleeves fully visible and spread away from the body at roughly 35 degrees so they never overlap the torso',
+  pants: 'laid flat, front side up, upright, waistband at the top; both legs straight, fully visible and slightly apart',
+  shoes: 'a single pair seen from the side, toes pointing left, standing level',
+  cap: 'seen from the front at a slight three-quarter angle, upright',
+  bag: 'seen straight from the front, upright, strap or handles fully visible',
+};
+const flatMade = new Map(); // 같은 사진·종류는 다시 만들지 않음 (요청마다 과금)
+async function handleFlatten(req, res, env, storage, { candidates }) {
+  if (!env.OPENAI_API_KEY) return sendJson(res, 501, { error: 'OPENAI_API_KEY 환경변수가 없어요' });
+  const b = await readJson(req), type = FLAT_POSE[b.type] ? b.type : 'top', name = localImgName(b.image);
+  let buf = name && candidates.has(name) ? candidates.read(name) : null, mime;
+  if (!buf && name) { const img = await storage.getImage(name); if (img) buf = img.buf; }
+  if (!buf && b.imageData) ({ buf } = dataUrlToBuffer(b.imageData));
+  const ext = buf && sniffImage(buf); if (!ext) throw new UserError('사진을 찾지 못했어요. 사진을 다시 넣어 주세요.');
+  mime = MIME[ext];
+  const label = String(b.name || '').replace(/["\n\r]/g, ' ').slice(0, 80), key = createHash('sha1').update(buf).update(type + '|' + label).digest('hex');
+  const hit = flatMade.get(key); if (hit && candidates.read(localImgName(hit))) return sendJson(res, 200, { image: hit, cached: true });
+  const region = REGION[type] || 'garment';
+  const prompt = [
+    'E-commerce product photography (packshot).',
+    `The input photo shows a ${region}${label ? ` ("${label}")` : ''}, possibly worn by a person or in a cluttered scene.`,
+    `Create a clean studio product photo of ONLY that one ${region}: ${FLAT_POSE[type]}.`,
+    'Centered in the frame with an even margin on every side; the whole item must be inside the frame.',
+    'Pure, uniform white (#FFFFFF) background. No person, no body parts, no mannequin, no hanger, no props, no other clothing, no text, no watermark, no drop shadow.',
+    'Reproduce the item faithfully: identical color, pattern, print and logo placement, fabric texture, collar, buttons, zipper, pockets, length and proportions. Do not add or invent details that are not visible in the input.',
+    'Flat, even, soft lighting.',
+  ].join(' ');
+  const client = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+  const result = await client.images.edit({
+    model: env.OPENAI_IMAGE_MODEL || 'gpt-image-2',
+    image: [await toFile(buf, 'item.' + ext, { type: mime })],
+    prompt,
+    size: type === 'pants' ? '1024x1536' : '1024x1024',
+    quality: env.OPENAI_IMAGE_QUALITY || 'medium',
+  });
+  const b64 = result.data?.[0]?.b64_json;
+  const out = b64 && Buffer.from(b64, 'base64'), outExt = out && sniffImage(out);
+  if (!outExt) return sendJson(res, 502, { error: '단독컷이 만들어지지 않았어요. 다시 해 주세요.' });
+  const image = candidates.batch()(out, outExt);
+  if (flatMade.size > 200) flatMade.clear(); flatMade.set(key, image);
+  return sendJson(res, 200, { image });
+}
+
 async function handleCreateProduct(req, res, env, storage, { safeFetch, candidates }, brand) {
   const b = await readJson(req);
   if (!b.name || !b.type || !SLOT[b.type]) throw new UserError('이름과 종류는 필수예요');
@@ -357,6 +403,7 @@ export function createApiHandler(env = process.env, { allowAddress } = {}) {
       if (u.pathname === '/api/products') return await handleProducts(res, env, cfg, storage, brand);
       if (u.pathname === '/api/img') return await handleImageProxy(res, u.searchParams.get('url'), diskDir);
       if (u.pathname === '/api/import' && req.method === 'POST') return await handleImport(req, res, env, tools);
+      if (u.pathname === '/api/flatten' && req.method === 'POST') return await handleFlatten(req, res, env, storage, tools);
       if (u.pathname.startsWith('/api/local-img/')) return await handleLocalImage(res, u.pathname, storage, tools.candidates);
       if (u.pathname === '/api/catalog' && req.method === 'GET') return sendJson(res, 200, await storage.readCatalog(brand.catalogFile));
       if (u.pathname === '/api/catalog' && req.method === 'POST') return await handleCreateProduct(req, res, env, storage, tools, brand);
