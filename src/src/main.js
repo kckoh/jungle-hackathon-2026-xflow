@@ -264,7 +264,7 @@ function openProduct(p, size) {
 }
 function renderProduct() {
   const p = state.product; if (!p) return;
-  $('pBrand').textContent = p.mallName ? `${p.brand || p.mallName} · ${p.mallName}` : 'XFLOW DEPT.'; $('pName').textContent = p.name; $('pPrice').textContent = priceText(p); $('pDesc').textContent = p.image ? '' : DESC[p.type === 'top' ? p.style : p.type] || '';
+  $('pBrand').textContent = p.mallName ? `${p.brand || p.mallName} · ${p.mallName}` : '옷입히기.com'; $('pName').textContent = p.name; $('pPrice').textContent = priceText(p); $('pDesc').textContent = p.image ? '' : DESC[p.type === 'top' ? p.style : p.type] || '';
   const shots = p.image ? [...new Set([p.image, ...(p.modelImages || [])])].slice(0, 4) : []; $('pPhotos').classList.toggle('hidden', !shots.length);
   $('pPhotos').replaceChildren(...shots.map((u) => { const b = el('button'), im = el('img'); im.src = proxied(u); im.alt = p.name + ' 사진'; b.append(im); b.onclick = () => { if (modelW() && p.modelImages.includes(u)) { $('pModel').firstElementChild.src = im.src; return; } $('photoView').firstElementChild.src = im.src; $('photoView').showModal(); }; return b; }));
   const same = (p.image ? catalog() : PRODUCTS).filter((q) => q.name === p.name && q.type === p.type), sib = p.image && same.length < 2 ? [] : same; $('pColorBox').classList.toggle('hidden', !sib.length); $('pColor').textContent = p.colorName || '';
