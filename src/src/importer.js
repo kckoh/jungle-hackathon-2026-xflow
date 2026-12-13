@@ -74,7 +74,11 @@ export function createImporter({ onImported, toast } = {}) {
   };
   let S; const fresh = () => ({ src: null, list: [], type: null, style: 'tee', own: 'want', brand: '', link: '', outline: null, cut: 'none', drawing: false, busy: false });
   S = fresh(); let run = 0;
-  const fType = chips('종류', TYPES, () => S.type, (v) => { if (S.type === v) return; S.type = v; sync(); recut(); }), fStyle = chips('모양', STYLES, () => S.style, (v) => { if (S.style === v) return; S.style = v; sync(); recut(); }), fOwn = chips('어떤 옷인가요?', OWNS, () => S.own, (v) => { S.own = v; sync(); });
+  name.addEventListener('change', () => { if (S.src && !S.busy && autoType()) { sync(); recut(); } }); // 이름을 적으면 종류를 다시 짐작
+  // 종류는 이름에서 짐작해 미리 골라 둔다 (못 짐작하면 상의). 직접 고르면 그 뒤로는 건드리지 않는다
+  const guessType = (t) => (/shoe|sneaker|boot|loafer|sandal|slipper|신발|스니커|부츠|로퍼|샌들|슬리퍼|운동화|구두/i.test(t) ? 'shoes' : /pants|jeans|denim|slacks|shorts|skirt|trouser|바지|팬츠|청바지|데님|슬랙스|쇼츠|스커트|치마/i.test(t) ? 'pants' : /\bcap\b|\bhat\b|beanie|모자|볼캡|비니|버킷햇/i.test(t) ? 'cap' : /\bbag\b|tote|backpack|pouch|가방|백팩|토트|파우치|크로스백|숄더백/i.test(t) ? 'bag' : null);
+  const autoType = () => { if (S.type && !S.typeAuto) return false; const g = guessType(name.value) || S.type || 'top'; S.typeAuto = true; if (g === S.type) return false; S.type = g; return true; };
+  const fType = chips('종류', TYPES, () => S.type, (v) => { S.typeAuto = false; if (S.type === v) return; S.type = v; sync(); recut(); }), fStyle = chips('모양', STYLES, () => S.style, (v) => { if (S.style === v) return; S.style = v; sync(); recut(); }), fOwn = chips('어떤 옷인가요?', OWNS, () => S.own, (v) => { S.own = v; sync(); });
   const submit = el('button', 'primary', '가져오기'); submit.type = 'submit'; submit.setAttribute('aria-describedby', ids.msg); form.append(field('이름', name), fType, fStyle, field('가격 (선택)', price), fOwn, submit);
   body.append(left, form); dlg.append(title, close, body); document.body.append(dlg);
 
@@ -112,7 +116,7 @@ export function createImporter({ onImported, toast } = {}) {
     } catch (e) { if (r === run) { S.src = null; S.list = []; busy(); say(e instanceof TypeError ? '서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.' : e.message, true); } }
   }
   async function show() { // 고른 사진을 무대에 올리고 바로 오려 본다
-    photo.src = S.src; await recut();
+    autoType(); photo.src = S.src; await recut();
   }
 
   // ── 오리기 ─────────────────────────────

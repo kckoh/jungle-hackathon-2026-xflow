@@ -5,3 +5,4 @@
 .ord-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .ord-row > div { flex: 1; min-width: 0; } .ord-row b, .ord-row span { display: block; line-height: 1.4; } .ord-row span { font-size: 14px; }
 .ord-row .line { flex: none; min-width: 92px; } .ord-row.seen b { color: var(--mute); }
+.ord-warn { margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--bad); border-radius: 6px; background: #fff; } .ord-warn p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; } .ord-warn .primary { width: 100%; }
