@@ -1,4 +1,4 @@
-// 아더에러(ADER error) 공식 사이트의 현재 상품을 소량 가져와 data/catalog.json 에 저장합니다. (로컬 데모 전용)
+// 아더에러(ADERERROR) 공식 사이트의 현재 상품을 소량 가져와 data/catalog.json 에 저장합니다. (로컬 데모 전용)
 // - robots.txt 준수: 상품 페이지(/kr/shop/{id})와 sitemap 만 읽고 /api/ 는 쓰지 않아요.
 // - 1초에 1번 이하로 요청, 최대 MAX 개. 403/캡차가 나오면 우회하지 않고 멈춰요.
 // 실행: node scripts/fetch-ader.mjs   (옵션: MAX=40 LOCALE=kr)
@@ -110,7 +110,7 @@ for (const id of ids) {
   used[slot]++;
   const isUSD = p.currency === 'USD';
   products.push({
-    id: 'ad-' + id, name: p.name, brand: 'ADER error', mallName: 'adererror.com',
+    id: 'ad-' + id, name: p.name, brand: 'ADERERROR', mallName: 'adererror.com',
     price: isUSD ? Math.round(p.price * USD_TO_KRW) : p.price, priceLabel: isUSD ? `$${p.price}` : undefined,
     image: p.image, gallery: p.gallery.slice(0, 8), link: p.link, ...c, slot,
     sizes: [], displaySizes: DISPLAY_SIZES[c.type], // sizes: 확인된 옵션만 (사이트 HTML에는 없음)
@@ -128,5 +128,5 @@ if (!products.length) { console.error('받은 상품이 없어 기존 목록을 
 // 상품 관리에서 직접 추가한 상품(my-)은 유지
 if (fs.existsSync('data/catalog.json')) products.push(...(JSON.parse(fs.readFileSync('data/catalog.json', 'utf8')).products || []).filter((p) => String(p.id).startsWith('my-')));
 fs.mkdirSync('data', { recursive: true });
-fs.writeFileSync('data/catalog.json', JSON.stringify({ fetchedAt: new Date().toISOString(), source: ORIGIN, brand: 'ADER error', products }, null, 2));
+fs.writeFileSync('data/catalog.json', JSON.stringify({ fetchedAt: new Date().toISOString(), source: ORIGIN, brand: 'ADERERROR', products }, null, 2));
 console.log(`저장: ${products.length}개`, used, '→ data/catalog.json');
